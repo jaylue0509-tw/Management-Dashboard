@@ -117,9 +117,9 @@ export const RiskDistributionChart: React.FC<Props> = ({ data, managers = [], on
             onItemClick={
               onStoreSelect
                 ? item => {
-                    setActiveSlice(null);
-                    onStoreSelect(item.name);
-                  }
+                  setActiveSlice(null);
+                  onStoreSelect(item.name);
+                }
                 : undefined
             }
           />

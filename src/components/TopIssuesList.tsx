@@ -97,9 +97,8 @@ export const TopIssuesList: React.FC<Props> = ({ issues, managers = [], onStoreC
               className="flex items-start gap-3 sm:gap-4 p-3 sm:p-4 bg-gray-50 rounded-xl border border-gray-100"
             >
               <div
-                className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-sm shrink-0 mt-0.5 ${
-                  idx < 3 ? 'bg-red-100 text-red-600' : 'bg-gray-200 text-gray-600'
-                }`}
+                className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-sm shrink-0 mt-0.5 ${idx < 3 ? 'bg-red-100 text-red-600' : 'bg-gray-200 text-gray-600'
+                  }`}
               >
                 {idx + 1}
               </div>
@@ -135,11 +134,10 @@ export const TopIssuesList: React.FC<Props> = ({ issues, managers = [], onStoreC
                               disabled={!isClickable}
                               onClick={() => isClickable && onStoreClick!(storeObj.recordId!, storeObj.name)}
                               title="點擊自動移至下方該門市巡店細節"
-                              className={`text-xs text-gray-700 bg-white border border-gray-300 px-2.5 py-1 rounded-md inline-flex items-center gap-1 shadow-2xs transition-colors ${
-                                isClickable
-                                  ? 'cursor-pointer hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50/40'
-                                  : 'cursor-default'
-                              }`}
+                              className={`text-xs text-gray-700 bg-white border border-gray-300 px-2.5 py-1 rounded-md inline-flex items-center gap-1 shadow-2xs transition-colors ${isClickable
+                                ? 'cursor-pointer hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50/40'
+                                : 'cursor-default'
+                                }`}
                             >
                               <strong className="font-semibold">{storeObj.name}</strong>
                               {storeObj.reportTime && (

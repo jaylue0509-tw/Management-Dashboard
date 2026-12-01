@@ -438,12 +438,11 @@ export const buildPrintableGoogleMapCardHtml = (params: {
           <div style="position:relative;width:${mapW}px;height:${mapH}px;overflow:hidden;margin:0 auto;">
             ${tilesHtml}
             <svg width="${mapW}" height="${mapH}" style="position:absolute;left:0;top:0;z-index:10;pointer-events:none;">
-              ${
-                layout.polylineSvgPoints
-                  ? `<polyline points="${layout.polylineSvgPoints}" fill="none" stroke="#1e1b98" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+              ${layout.polylineSvgPoints
+      ? `<polyline points="${layout.polylineSvgPoints}" fill="none" stroke="#1e1b98" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
                      <polyline points="${layout.polylineSvgPoints}" fill="none" stroke="#4262ff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />`
-                  : ''
-              }
+      : ''
+    }
             </svg>
             ${markersHtml}
             <div style="position:absolute;left:${layout.midPoint.x.toFixed(1)}px;top:${layout.midPoint.y.toFixed(1)}px;transform:translate(-50%,-115%);background:#174ea6;color:#ffffff;padding:5px 10px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,0.4);z-index:30;font-family:sans-serif;line-height:1.25;white-space:nowrap;">
