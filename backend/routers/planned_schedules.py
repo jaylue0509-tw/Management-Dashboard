@@ -42,6 +42,14 @@ _ROSTER_CACHE_DATA: Optional[dict] = None
 _ROSTER_CACHE_EXPIRES_AT: float = 0.0
 
 
+def _bump_dashboard_revision(cur) -> None:
+    """異動預排行程後推進 dashboard_revision，讓首頁聚合快取立即失效同步"""
+    try:
+        cur.execute("UPDATE dashboard_revision SET value = value + 1 WHERE id = 1")
+    except Exception:
+        pass
+
+
 def invalidate_roster_cache() -> None:
     """當管理員異動帳號或轄屬門市時清除名冊快取，確保預排中心即時同步最新組織"""
     global _ROSTER_CACHE_DATA, _ROSTER_CACHE_EXPIRES_AT
@@ -519,6 +527,7 @@ def create_planned_schedule(
                     now_utc,
                 ),
             )
+            _bump_dashboard_revision(cur)
         conn.commit()
 
     return {"success": True, "items": created_items}
@@ -589,6 +598,7 @@ def update_planned_schedule(
                     now_utc,
                 ),
             )
+            _bump_dashboard_revision(cur)
         conn.commit()
 
     return {"success": True}
@@ -635,6 +645,7 @@ def delete_planned_schedule(
                     datetime.utcnow(),
                 ),
             )
+            _bump_dashboard_revision(cur)
         conn.commit()
 
     return {"success": True, "deletedId": schedule_id}

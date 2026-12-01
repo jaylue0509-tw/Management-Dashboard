@@ -45,6 +45,7 @@ export type { PlannedScheduleItem, RosterPerson };
 interface Props {
   managers: Manager[];
   allActivities: VisitRecord[];
+  initialTwoWeekSchedules?: PlannedScheduleItem[];
   onSchedulesMutated?: () => void;
 }
 
@@ -55,6 +56,7 @@ interface Props {
 export const PlannedSchedulePanel: React.FC<Props> = ({
   managers,
   allActivities,
+  initialTwoWeekSchedules,
   onSchedulesMutated,
 }) => {
   const { user } = useAuth();
@@ -75,16 +77,18 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
   );
   const [personKeyword, setPersonKeyword] = useState<string>('');
 
-  const [schedules, setSchedules] = useState<PlannedScheduleItem[]>([]);
+  const [schedules, setSchedules] = useState<PlannedScheduleItem[]>(() => initialTwoWeekSchedules || []);
   const [serverAreaManagers, setServerAreaManagers] = useState<RosterPerson[]>([]);
   const [serverBeautyDirectors, setServerBeautyDirectors] = useState<RosterPerson[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  // 若首頁已預載本雙週預排，首幀直接顯示資料避免白等載入圈，同時背景同步最新名冊
+  const [loading, setLoading] = useState<boolean>(() => !initialTwoWeekSchedules);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [toast, setToast] = useState<ScheduleToast | null>(null);
   const [modalRequest, setModalRequest] = useState<ScheduleModalRequest | null>(null);
 
   const activeFetchControllerRef = useRef<AbortController | null>(null);
   const rosterLoadedRef = useRef<boolean>(false);
+  const hasInitialDataRef = useRef<boolean>(Boolean(initialTwoWeekSchedules));
   const toastTimerRef = useRef<number | null>(null);
 
   const weekDates = useMemo(() => buildMultiWeekDates(anchorDate, 0, viewWeeks), [anchorDate, viewWeeks]);
@@ -187,7 +191,10 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
     const controller = new AbortController();
     activeFetchControllerRef.current = controller;
 
-    setLoading(true);
+    if (!hasInitialDataRef.current) {
+      setLoading(true);
+    }
+    hasInitialDataRef.current = false;
     setFetchError(null);
     try {
       const params = new URLSearchParams({

@@ -1,6 +1,9 @@
 import logging
 import re
-from datetime import datetime, timezone
+import threading
+import time
+from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Depends, Body
 from pydantic import BaseModel, Field
@@ -13,7 +16,7 @@ from backend.database import (
     sync_beauty_directors,
     sync_region_reorg_2026,
 )
-from backend.organization import INACTIVE_MANAGER_NAMES
+from backend.organization import INACTIVE_MANAGER_NAMES, business_department_for_region
 from backend.security import get_current_user, get_optional_user
 from backend.schemas import Manager
 from backend.utils import _normalize_activity_time
@@ -22,6 +25,20 @@ logger = logging.getLogger("dashboard-api")
 router = APIRouter(prefix="/api", tags=["戰情數據與門市組織"])
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MONTH_PATTERN = re.compile(r"^\d{4}-\d{2}$")
+
+# 以 dashboard_revision 為鍵的熱實例記憶體快取：資料無異動時直接命中，省去重查 3,000 筆巡店紀錄與 Neon 流量
+_DASHBOARD_CACHE_TTL_SECONDS = 300.0
+_DASHBOARD_CACHE_MAX_ENTRIES = 24
+_DASHBOARD_CACHE_LOCK = threading.Lock()
+_DASHBOARD_CACHE: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
+
+
+def _get_taipei_two_week_bounds() -> tuple[str, str, str]:
+    """回傳台北時區 (今日, 本週週一, 下週週日) 三組 YYYY-MM-DD 日期字串"""
+    taipei_today = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
+    week_mon = taipei_today - timedelta(days=taipei_today.weekday())
+    next_week_sun = week_mon + timedelta(days=13)
+    return taipei_today.isoformat(), week_mon.isoformat(), next_week_sun.isoformat()
 
 @router.get("/managers", response_model=List[Manager])
 def get_managers(user: Optional[dict] = Depends(get_optional_user)):
@@ -104,6 +121,12 @@ def get_dashboard_data(
     if end_date and not DATE_PATTERN.match(end_date):
         raise HTTPException(status_code=400, detail="end_date 格式需為 YYYY-MM-DD")
 
+    taipei_today_str, two_week_start, two_week_end = _get_taipei_two_week_bounds()
+    cache_identity = (
+        (user.get("role") or "") if user else "anon",
+        (user.get("sub") or user.get("name") or "") if user else "",
+    )
+
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             # Read before the data so a concurrent write still causes the next
@@ -111,6 +134,24 @@ def get_dashboard_data(
             cur.execute("SELECT value FROM dashboard_revision WHERE id = 1")
             revision_row = cur.fetchone()
             revision = revision_row[0] if revision_row else 0
+
+            cache_key = (
+                revision,
+                taipei_today_str,
+                time_range,
+                region,
+                safe_limit,
+                start_date or "",
+                end_date or "",
+                cache_identity,
+            )
+            now_mono = time.monotonic()
+            with _DASHBOARD_CACHE_LOCK:
+                cached = _DASHBOARD_CACHE.get(cache_key)
+                if cached is not None and now_mono < cached[0]:
+                    _DASHBOARD_CACHE.move_to_end(cache_key)
+                    return cached[1]
+
             # 1. Get Managers
             cur.execute("SELECT data FROM store WHERE id = 'managers'")
             row = cur.fetchone()
@@ -294,59 +335,92 @@ def get_dashboard_data(
                     or (i.get("storeName") in dept_store_names and i.get("auditDepartment") == "美容")
                 ]
 
-            # 4. 彙整「今日排休／休假」預排名單（走 idx_planned_schedules_date_person 索引，極輕量）
+            # 4. 一次查詢「本週週一 ～ 下週週日（14 天）」預排行程（走 idx_planned_schedules_date_person 索引），
+            #    直接供應首頁「長官速覽」與「今日排休人員」，消除原本前端二次串行 API 請求
+            planned_schedules: list[dict] = []
             today_planned_leaves: list[dict] = []
             try:
-                leave_conditions = [
-                    "schedule_date = to_char((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date, 'YYYY-MM-DD')",
-                    "schedule_type = '排休/休假'",
+                ps_conditions = [
+                    "schedule_date >= %s",
+                    "schedule_date <= %s",
                 ]
-                leave_params: list = []
+                ps_params: list = [two_week_start, two_week_end]
                 if INACTIVE_MANAGER_NAMES:
-                    leave_conditions.append("NOT (person_name = ANY(%s))")
-                    leave_params.append(list(INACTIVE_MANAGER_NAMES))
+                    ps_conditions.append("NOT (person_name = ANY(%s))")
+                    ps_params.append(list(INACTIVE_MANAGER_NAMES))
                 if user and user.get("role") == "manager":
-                    leave_conditions.append("person_name = ANY(%s)")
-                    leave_params.append(list(scoped_manager_names))
+                    ps_conditions.append("person_name = ANY(%s)")
+                    ps_params.append(list(scoped_manager_names))
                 elif user and user.get("role") == "beauty_director":
-                    leave_conditions.append("btrim(person_name) = %s")
-                    leave_params.append((user.get("name") or "").strip())
+                    ps_conditions.append("btrim(person_name) = %s")
+                    ps_params.append((user.get("name") or "").strip())
 
-                leave_query = (
-                    "SELECT id, person_name, person_role, department, region, time_slot, note "
+                ps_query = (
+                    "SELECT id, person_name, person_role, department, region, schedule_date, "
+                    "time_slot, schedule_type, store_name, note, created_by, created_at, updated_at "
                     "FROM planned_schedules WHERE "
-                    + " AND ".join(leave_conditions)
-                    + " ORDER BY person_role DESC, person_name ASC LIMIT 100"
+                    + " AND ".join(ps_conditions)
+                    + " ORDER BY schedule_date ASC, CASE time_slot WHEN '上午' THEN 1 WHEN '下午' THEN 2 ELSE 3 END ASC, created_at ASC LIMIT 1500"
                 )
-                cur.execute(leave_query, tuple(leave_params))
-                today_planned_leaves = [
-                    {
+                cur.execute(ps_query, tuple(ps_params))
+                for r in cur.fetchall():
+                    item = {
                         "id": r[0],
                         "personName": r[1],
                         "personRole": r[2] or "manager",
-                        "department": r[3] or "",
+                        "department": business_department_for_region(r[4] or "") or r[3] or "",
                         "region": r[4] or "",
-                        "timeSlot": r[5] or "全天",
-                        "note": r[6] or "",
+                        "scheduleDate": r[5],
+                        "timeSlot": r[6] or "全天",
+                        "scheduleType": r[7],
+                        "storeName": r[8] or "",
+                        "note": r[9] or "",
+                        "createdBy": r[10] or "",
+                        "createdAt": (r[11].isoformat() + "Z") if r[11] else "",
+                        "updatedAt": (r[12].isoformat() + "Z") if r[12] else "",
                     }
-                    for r in cur.fetchall()
-                ]
+                    planned_schedules.append(item)
+                    if item["scheduleDate"] == taipei_today_str and item["scheduleType"] == "排休/休假":
+                        today_planned_leaves.append(
+                            {
+                                "id": item["id"],
+                                "personName": item["personName"],
+                                "personRole": item["personRole"],
+                                "department": item["department"],
+                                "region": item["region"],
+                                "timeSlot": item["timeSlot"],
+                                "note": item["note"],
+                            }
+                        )
             except Exception as e:
-                logger.warning("Failed to fetch today_planned_leaves: %s", e)
+                logger.warning("Failed to fetch planned_schedules for dashboard: %s", e)
                 conn.rollback()
 
-            return {
+            payload = {
                 "managers": managers,
                 "activities": activities,
                 "actionItems": action_items,
+                "plannedSchedules": planned_schedules,
                 "todayPlannedLeaves": today_planned_leaves,
                 "meta": {
                     "revision": revision,
                     "activityCount": len(activities),
                     "limit": safe_limit,
                     "truncated": truncated,
+                    "plannedRange": {"start": two_week_start, "end": two_week_end},
                 },
             }
+
+            with _DASHBOARD_CACHE_LOCK:
+                _DASHBOARD_CACHE[cache_key] = (
+                    time.monotonic() + _DASHBOARD_CACHE_TTL_SECONDS,
+                    payload,
+                )
+                _DASHBOARD_CACHE.move_to_end(cache_key)
+                while len(_DASHBOARD_CACHE) > _DASHBOARD_CACHE_MAX_ENTRIES:
+                    _DASHBOARD_CACHE.popitem(last=False)
+
+            return payload
 
 
 class ManagerStartAddressPayload(BaseModel):

@@ -3,6 +3,7 @@ import os
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 # 載入環境變數
 load_dotenv()
@@ -63,6 +64,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+# 啟用 GZip 回應壓縮，大幅縮減 /api/dashboard-data 等大型 JSON 傳輸體積（約可節省 75%~85% 頻寬與載入時間）
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # 掛載業務模組路由器
 from backend.routers import (

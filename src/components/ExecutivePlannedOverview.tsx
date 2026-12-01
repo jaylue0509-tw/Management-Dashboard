@@ -2,17 +2,25 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, CheckCircle2, Clock, Sparkles, Users, ArrowRight, AlertCircle } from 'lucide-react';
 import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL, getAuthHeaders } from '../api/api';
-import { getTaipeiDateStr, getTaipeiTodayStr, shiftDateStr } from '../utils/time-utils';
+import { formatTaipeiReportTime, getTaipeiDateStr, getTaipeiTodayStr, shiftDateStr } from '../utils/time-utils';
 import { normalizeStoreName, getBusinessDepartment, isInactiveManager } from '../utils/store-region';
 import type { Manager, VisitRecord } from '../types';
-import type { PlannedScheduleItem, RosterPerson } from './PlannedSchedulePanel';
+import {
+  getWeekdayLabel,
+  type PlannedScheduleItem,
+  type RosterPerson,
+} from './planned-schedule/schedule-types';
 import { BEAUTY_DIRECTORS_CONFIG } from '../data/beautyAuditConfig';
 
 interface Props {
   managers: Manager[];
   allActivities: VisitRecord[];
+  initialSchedules?: PlannedScheduleItem[];
+  hasPreloadedSchedules?: boolean;
   onOpenFullPlanner: () => void;
 }
+
+const EMPTY_SCHEDULES: PlannedScheduleItem[] = [];
 
 /**
  * 依據基準日期 (YYYY-MM-DD) 計算該週週一與週日（支援 weekOffset）
@@ -37,6 +45,8 @@ const getWeekRange = (baseDateStr: string, weekOffset = 0) => {
 export const ExecutivePlannedOverview: React.FC<Props> = ({
   managers,
   allActivities,
+  initialSchedules,
+  hasPreloadedSchedules = false,
   onOpenFullPlanner,
 }) => {
   const { user } = useAuth();
@@ -48,15 +58,19 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
   const [quickDay, setQuickDay] = useState<'today' | 'tomorrow' | 'this_week' | 'next_week'>('today');
   const [deptFilter, setDeptFilter] = useState<'all' | '營業一處' | '營業二處' | 'beauty'>('all');
   const [onlyUnplanned, setOnlyUnplanned] = useState<boolean>(false);
-  const [schedules, setSchedules] = useState<PlannedScheduleItem[]>([]);
+  const [fetchedSchedules, setFetchedSchedules] = useState<PlannedScheduleItem[]>([]);
   const [areaRoster, setAreaRoster] = useState<RosterPerson[]>([]);
   const [beautyRoster, setBeautyRoster] = useState<RosterPerson[]>([]);
+
+  // 優先採用 DashboardPage 由 /api/dashboard-data 一次聚合帶回的 14 天預排，消除二次串行請求延遲
+  const schedules = hasPreloadedSchedules ? (initialSchedules ?? EMPTY_SCHEDULES) : fetchedSchedules;
 
   const activeDateStr = quickDay === 'today' ? todayStr : tomorrowStr;
 
   const fetchQuickSchedules = useCallback(async () => {
+    if (hasPreloadedSchedules) return;
     try {
-      // 單次請求取得「本週週一 ～ 下週週日（完整兩週 14 天）」預排，切換四種視圖皆零額外 API 請求
+      // 舊版後端保底：單次請求取得「本週週一 ～ 下週週日（完整兩週 14 天）」預排
       const params = new URLSearchParams({
         start_date: thisWeek.start,
         end_date: nextWeek.end,
@@ -66,13 +80,13 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
       });
       if (!res.ok) return;
       const json = await res.json();
-      setSchedules(Array.isArray(json.schedules) ? json.schedules : []);
+      setFetchedSchedules(Array.isArray(json.schedules) ? json.schedules : []);
       if (Array.isArray(json.areaManagers)) setAreaRoster(json.areaManagers);
       if (Array.isArray(json.beautyDirectors)) setBeautyRoster(json.beautyDirectors);
     } catch {
       // 網路暫時異常時退回本地組織名冊
     }
-  }, [thisWeek.start, nextWeek.end]);
+  }, [hasPreloadedSchedules, thisWeek.start, nextWeek.end]);
 
   useEffect(() => {
     fetchQuickSchedules();
@@ -161,27 +175,35 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
     [quickDay, thisWeek.start, thisWeek.end, nextWeek.start, nextWeek.end, activeDateStr]
   );
 
+  // 一次依人員姓名分組當期區間內行程，避免在清單與統計中重複 O(P × S) 掃描
+  const scopedSchedulesByPerson = useMemo(() => {
+    const map = new Map<string, PlannedScheduleItem[]>();
+    for (const s of schedules) {
+      if (!matchesQuickScope(s)) continue;
+      const list = map.get(s.personName);
+      if (list) list.push(s);
+      else map.set(s.personName, [s]);
+    }
+    return map;
+  }, [schedules, matchesQuickScope]);
+
   const rowsForDay = useMemo(() => {
-    const list = effectivePeople.map(person => {
-      const items = schedules.filter(
-        s => s.personName === person.name && matchesQuickScope(s)
-      );
-      return { person, items };
-    });
+    const list = effectivePeople.map(person => ({
+      person,
+      items: scopedSchedulesByPerson.get(person.name) || [],
+    }));
     if (onlyUnplanned) {
       return list.filter(r => r.items.length === 0);
     }
     return list;
-  }, [effectivePeople, schedules, matchesQuickScope, onlyUnplanned]);
+  }, [effectivePeople, scopedSchedulesByPerson, onlyUnplanned]);
 
   const summaryCounts = useMemo(() => {
     let plannedPeople = 0;
     let unplannedPeople = 0;
     let totalStops = 0;
     for (const p of effectivePeople) {
-      const cnt = schedules.filter(
-        s => s.personName === p.name && matchesQuickScope(s)
-      ).length;
+      const cnt = (scopedSchedulesByPerson.get(p.name) || []).length;
       if (cnt > 0) {
         plannedPeople++;
         totalStops += cnt;
@@ -190,7 +212,7 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
       }
     }
     return { plannedPeople, unplannedPeople, totalStops, totalPeople: effectivePeople.length };
-  }, [effectivePeople, schedules, matchesQuickScope]);
+  }, [effectivePeople, scopedSchedulesByPerson]);
 
   return (
     <section className="mb-5 bg-white rounded-2xl border border-indigo-200/90 shadow-xs overflow-hidden">
@@ -362,40 +384,56 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
               </div>
 
               {hasPlan ? (
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {items.map(it => {
                     const isDone = it.storeName
                       ? actualDoneSet.has(
                           `${it.personName}|${it.scheduleDate}|${normalizeStoreName(it.storeName)}`
                         )
                       : actualDoneSet.has(`${it.personName}|${it.scheduleDate}|__SCH__`);
+                    const shortDate = it.scheduleDate.slice(5).replace('-', '/');
+                    const weekdayShort = getWeekdayLabel(it.scheduleDate).replace('週', '');
+                    const slotLabel = it.timeSlot || '全天';
+                    const recordedAtLabel = formatTaipeiReportTime(it.updatedAt || it.createdAt);
 
                     return (
-                      <span
+                      <div
                         key={it.id}
-                        className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border ${
+                        title={
+                          recordedAtLabel
+                            ? `預排日期：${it.scheduleDate}（週${weekdayShort}）${slotLabel}｜排定時間：${recordedAtLabel}${it.note ? `｜備註：${it.note}` : ''}`
+                            : `預排日期：${it.scheduleDate}（週${weekdayShort}）${slotLabel}${it.note ? `｜備註：${it.note}` : ''}`
+                        }
+                        className={`inline-flex flex-col gap-0.5 text-[11px] font-bold px-2 py-1 rounded-lg border ${
                           isDone
                             ? 'bg-emerald-600 text-white border-emerald-600'
                             : 'bg-white text-slate-800 border-slate-200'
                         }`}
                       >
-                        {(quickDay === 'this_week' || quickDay === 'next_week') && (
-                          <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-indigo-500 text-[10px]'}>
-                            {it.scheduleDate.slice(5).replace('-', '/')}
+                        <div className="inline-flex items-center gap-1">
+                          <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-indigo-600 text-[10px] font-extrabold'}>
+                            {shortDate}({weekdayShort})
                           </span>
-                        )}
-                        {it.timeSlot !== '全天' && (
-                          <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-slate-400 text-[10px]'}>
-                            [{it.timeSlot}]
+                          <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-slate-500 text-[10px]'}>
+                            [{slotLabel}]
                           </span>
+                          <span>{it.storeName || it.scheduleType}</span>
+                          {isDone ? (
+                            <CheckCircle2 size={11} className="shrink-0" />
+                          ) : (
+                            <Clock size={10} className="text-slate-400 shrink-0" />
+                          )}
+                        </div>
+                        {recordedAtLabel && (
+                          <div
+                            className={`text-[10px] font-semibold leading-none ${
+                              isDone ? 'text-emerald-100/90' : 'text-slate-400'
+                            }`}
+                          >
+                            排定：{recordedAtLabel}
+                          </div>
                         )}
-                        <span>{it.storeName || it.scheduleType}</span>
-                        {isDone ? (
-                          <CheckCircle2 size={11} className="shrink-0" />
-                        ) : (
-                          <Clock size={10} className="text-slate-400 shrink-0" />
-                        )}
-                      </span>
+                      </div>
                     );
                   })}
                 </div>

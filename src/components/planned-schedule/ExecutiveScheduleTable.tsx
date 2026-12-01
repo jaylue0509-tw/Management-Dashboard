@@ -122,9 +122,9 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
   }, [tableWeekFocus, viewWeeks, anchorDate]);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-clip">
-      {/* 頂部黏性控制列：滑到下方看其他主管時依然隨時可點擊切週或左右移動 */}
-      <div className="sticky top-[52px] sm:top-[60px] z-20 bg-slate-50/95 backdrop-blur-xs border-b border-slate-200 px-3.5 sm:px-4 py-2.5 space-y-2 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      {/* 頂部固定控制列（位於凍結窗格正上方，永遠不遮擋日期表頭） */}
+      <div className="bg-slate-50 border-b border-slate-200 px-3.5 sm:px-4 py-2.5 space-y-2">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="text-xs sm:text-sm font-extrabold text-slate-900">
             👑 全體主管一頁式{periodLabel}預排總表（點擊格子即可新增／修改）
@@ -268,19 +268,20 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
         )}
       </div>
 
+      {/* 凍結窗格捲動視窗：上下滾輪瀏覽各主管時鎖定上方日期與星期表頭，左右拉動時同步鎖定左側主管姓名欄 */}
       <div
         ref={tableScrollRef}
         onScroll={handleTableContainerScroll}
-        className="overflow-x-auto"
+        className="overflow-auto max-h-[calc(100vh-210px)] sm:max-h-[calc(100vh-230px)] min-h-[380px] relative"
       >
         <table
           ref={tableElementRef}
-          className={`w-full border-collapse text-xs ${isTableSideBySide ? 'min-w-[1680px]' : 'min-w-[920px]'}`}
+          className={`w-full border-separate border-spacing-0 text-xs ${isTableSideBySide ? 'min-w-[1680px]' : 'min-w-[920px]'}`}
         >
-          <thead>
+          <thead className="sticky top-0 z-20 shadow-[0_2px_6px_rgba(15,23,42,0.08)]">
             {viewWeeks > 1 && (
               <tr>
-                <th className="sticky left-0 z-10 bg-slate-100 px-2.5 sm:px-3 py-1.5 text-left text-[11px] font-extrabold text-slate-500 border-b border-r border-slate-200 w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
+                <th className="sticky left-0 z-30 bg-slate-100 px-2.5 sm:px-3 py-1.5 text-left text-[11px] font-extrabold text-slate-500 border-b border-r border-slate-200 w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
                   雙週分區
                 </th>
                 {tableVisibleChunks.map((chunk, cIdx) => (
@@ -288,8 +289,8 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
                     key={chunk.weekIndex}
                     colSpan={chunk.dates.length}
                     className={`px-2 py-1.5 text-center text-[11px] font-black border-b border-r border-slate-200 ${chunk.weekIndex === 0
-                      ? '!bg-indigo-50 !text-indigo-900'
-                      : `!bg-amber-50 !text-amber-900 ${cIdx > 0 ? 'border-l-2 border-l-slate-300' : ''}`
+                      ? 'bg-indigo-50 text-indigo-900'
+                      : `bg-amber-50 text-amber-900 ${cIdx > 0 ? 'border-l-2 border-l-slate-300' : ''}`
                       }`}
                   >
                     {chunk.label}（{chunk.dates[0].slice(5).replace('-', '/')} ～ {chunk.dates[chunk.dates.length - 1].slice(5).replace('-', '/')}）
@@ -298,7 +299,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
               </tr>
             )}
             <tr>
-              <th className="sticky left-0 z-10 bg-slate-100 px-2.5 sm:px-3 py-2.5 text-left font-extrabold text-slate-700 border-b border-r border-slate-200 w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
+              <th className="sticky left-0 z-30 bg-slate-100 px-2.5 sm:px-3 py-2.5 text-left font-extrabold text-slate-700 border-b border-r border-slate-200 w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
                 主管姓名 ／ 處別區域
               </th>
               {tableVisibleDates.map((dStr, idx) => {
@@ -307,7 +308,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
                 return (
                   <th
                     key={dStr}
-                    className={`px-2 py-2.5 text-center font-extrabold border-b border-r border-slate-200 ${isToday ? '!bg-blue-50 !text-blue-800' : ''
+                    className={`px-2 py-2.5 text-center font-extrabold border-b border-r border-slate-200 ${isToday ? 'bg-blue-50 text-blue-800' : 'bg-slate-50 text-slate-700'
                       } ${isSecondWeekStart ? 'border-l-2 border-l-slate-300' : ''}`}
                   >
                     <div>{getWeekdayLabel(dStr)}</div>
@@ -324,8 +325,8 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
               const isBeauty = person.role === 'beauty_director';
               const totalForPerson = (schedulesByPerson.get(person.name) || []).length;
               return (
-                <tr key={`${person.role}-${person.name}`} className="border-b border-slate-100">
-                  <td className="sticky left-0 z-10 bg-white px-2.5 sm:px-3 py-2.5 border-r border-slate-200 align-top w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
+                <tr key={`${person.role}-${person.name}`}>
+                  <td className="sticky left-0 z-10 bg-white px-2.5 sm:px-3 py-2.5 border-b border-r border-slate-200 align-top w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-extrabold text-slate-900">
                         {isBeauty ? '🌸 ' : '👔 '}
@@ -359,7 +360,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
                         onClick={() => {
                           if (cellItems.length === 0) onCreateSchedule(person, dStr);
                         }}
-                        className={`px-1.5 py-2 border-r border-slate-100 align-top min-w-[108px] cursor-pointer hover:bg-slate-50 ${isToday ? 'bg-blue-50/30' : ''
+                        className={`px-1.5 py-2 border-b border-r border-slate-100 align-top min-w-[108px] cursor-pointer hover:bg-slate-50 ${isToday ? 'bg-blue-50/30' : ''
                           } ${isSecondWeekStart ? 'border-l-2 border-l-slate-300' : ''}`}
                       >
                         <div className="space-y-1">

@@ -25,6 +25,7 @@ import {
 import type { GeoPoint } from '../data/storeCoordinates';
 import type { ActivityScheduleType } from '../components/modals/ActivityScheduleModal';
 import type { ResolvingStoreInfo } from '../components/modals/UnresolvedStoreModal';
+import type { PlannedScheduleItem } from '../components/planned-schedule/schedule-types';
 
 // 延後動態載入重型分頁、圖表與彈窗組件，大幅縮減儀表板首屏 JS 體積
 const OrganizationMap = lazy(() =>
@@ -116,11 +117,46 @@ const getTaipeiWeekBounds = (baseDateStr: string, offsetWeeks = 0) => {
   };
 };
 
+interface TodayPlannedLeaveItem {
+  id: string;
+  personName: string;
+  personRole: 'manager' | 'beauty_director';
+  department: string;
+  region: string;
+  timeSlot: string;
+  note: string;
+}
+
+interface DashboardMemorySnapshot {
+  cacheKey: string;
+  managers: Manager[];
+  allActivities: VisitRecord[];
+  actionItems: any[];
+  twoWeekPlannedSchedules: PlannedScheduleItem[];
+  hasPreloadedPlannedSchedules: boolean;
+  todayPlannedLeaves: TodayPlannedLeaveItem[];
+  revision: number | null;
+  fetchedAt: number;
+  lastUpdatedAt: string;
+}
+
+// 頁面切換記憶體快取（5 分鐘內從巡店表／系統設定返回戰情牆立即呈現，背景靜默比對更新）
+const DASHBOARD_MEMORY_TTL_MS = 5 * 60 * 1000;
+let dashboardMemoryCache: DashboardMemorySnapshot | null = null;
+
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
-  const lastSuccessfulFetchAtRef = useRef(0);
-  const lastRevisionCheckAtRef = useRef(0);
-  const lastRevisionRef = useRef<number | null>(null);
+  const userCacheKey = `${user?.sub || ''}|${user?.role || ''}`;
+  const initialSnapshot =
+    dashboardMemoryCache &&
+    dashboardMemoryCache.cacheKey === userCacheKey &&
+    Date.now() - dashboardMemoryCache.fetchedAt < DASHBOARD_MEMORY_TTL_MS
+      ? dashboardMemoryCache
+      : null;
+
+  const lastSuccessfulFetchAtRef = useRef(initialSnapshot?.fetchedAt || 0);
+  const lastRevisionCheckAtRef = useRef(initialSnapshot?.fetchedAt || 0);
+  const lastRevisionRef = useRef<number | null>(initialSnapshot?.revision ?? null);
   const autoRefreshInFlightRef = useRef(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'beauty' | 'planned' | 'route_map' | 'expense' | 'org_map' | 'map'>(() => {
     const qView = new URLSearchParams(window.location.search).get('view')?.trim();
@@ -136,20 +172,18 @@ export const DashboardPage: React.FC = () => {
   });
   const [routeMapInitialManager, setRouteMapInitialManager] = useState<string>('');
   const [routeMapInitialDate, setRouteMapInitialDate] = useState<string>('');
-  const [allActivities, setAllActivities] = useState<VisitRecord[]>([]);
-  const [managers, setManagers] = useState<Manager[]>([]);
-  const [actionItems, setActionItems] = useState<any[]>([]);
-  const [todayPlannedLeaves, setTodayPlannedLeaves] = useState<
-    Array<{
-      id: string;
-      personName: string;
-      personRole: 'manager' | 'beauty_director';
-      department: string;
-      region: string;
-      timeSlot: string;
-      note: string;
-    }>
-  >([]);
+  const [allActivities, setAllActivities] = useState<VisitRecord[]>(() => initialSnapshot?.allActivities || []);
+  const [managers, setManagers] = useState<Manager[]>(() => initialSnapshot?.managers || []);
+  const [actionItems, setActionItems] = useState<any[]>(() => initialSnapshot?.actionItems || []);
+  const [twoWeekPlannedSchedules, setTwoWeekPlannedSchedules] = useState<PlannedScheduleItem[]>(
+    () => initialSnapshot?.twoWeekPlannedSchedules || []
+  );
+  const [hasPreloadedPlannedSchedules, setHasPreloadedPlannedSchedules] = useState<boolean>(
+    () => initialSnapshot?.hasPreloadedPlannedSchedules || false
+  );
+  const [todayPlannedLeaves, setTodayPlannedLeaves] = useState<TodayPlannedLeaveItem[]>(
+    () => initialSnapshot?.todayPlannedLeaves || []
+  );
   const [selectedManager, setSelectedManager] = useState<Manager | null>(null);
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
   const [timeRange, setTimeRange] = useState<string>('day');
@@ -161,9 +195,9 @@ export const DashboardPage: React.FC = () => {
     const qDate = new URLSearchParams(window.location.search).get('date')?.trim();
     return qDate && /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : getTaipeiTodayStr();
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialSnapshot);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>(() => initialSnapshot?.lastUpdatedAt || '');
   const [showBackToTop, setShowBackToTop] = useState<boolean>(false);
   const [resolvingStore, setResolvingStore] = useState<ResolvingStoreInfo | null>(null);
   const [isSubmittingResolve, setIsSubmittingResolve] = useState(false);
@@ -313,14 +347,16 @@ export const DashboardPage: React.FC = () => {
   };
 
   /**
-   * 輕量同步今日預排排休名單（僅查詢今日單日且不重拉名冊，用於舊版後端保底與預排異動後即時更新）
+   * 輕量同步兩週（本週週一 ～ 下週週日）預排行程與今日排休名單（不重拉名冊，用於舊版後端保底與預排異動後即時更新）
    */
-  const refreshTodayPlannedLeaves = useCallback(async () => {
+  const refreshTwoWeekPlannedSchedules = useCallback(async () => {
     try {
       const todayStr = getTaipeiTodayStr();
+      const thisW = getTaipeiWeekBounds(todayStr, 0);
+      const nextW = getTaipeiWeekBounds(todayStr, 1);
       const params = new URLSearchParams({
-        start_date: todayStr,
-        end_date: todayStr,
+        start_date: thisW.start,
+        end_date: nextW.end,
         include_roster: 'false',
       });
       const res = await fetch(`${API_BASE_URL}/planned-schedules?${params.toString()}`, {
@@ -328,24 +364,35 @@ export const DashboardPage: React.FC = () => {
       });
       if (!res.ok) return;
       const json = await res.json();
-      const list = Array.isArray(json.schedules) ? json.schedules : [];
-      setTodayPlannedLeaves(
-        list
-          .filter((s: any) => s?.scheduleType === '排休/休假' && !isInactiveManager(s?.personName))
-          .map((s: any) => ({
-            id: String(s.id || ''),
-            personName: String(s.personName || '').trim(),
-            personRole: s.personRole === 'beauty_director' ? 'beauty_director' : 'manager',
-            department: String(s.department || ''),
-            region: String(s.region || ''),
-            timeSlot: String(s.timeSlot || '全天'),
-            note: String(s.note || ''),
-          }))
+      const list: PlannedScheduleItem[] = (Array.isArray(json.schedules) ? json.schedules : []).filter(
+        (s: any) => !isInactiveManager(s?.personName)
       );
+      const leaves: TodayPlannedLeaveItem[] = list
+        .filter(s => s.scheduleDate === todayStr && s.scheduleType === '排休/休假')
+        .map(s => ({
+          id: s.id,
+          personName: s.personName,
+          personRole: s.personRole,
+          department: s.department,
+          region: s.region,
+          timeSlot: s.timeSlot || '全天',
+          note: s.note || '',
+        }));
+      setTwoWeekPlannedSchedules(list);
+      setHasPreloadedPlannedSchedules(true);
+      setTodayPlannedLeaves(leaves);
+      if (dashboardMemoryCache && dashboardMemoryCache.cacheKey === userCacheKey) {
+        dashboardMemoryCache = {
+          ...dashboardMemoryCache,
+          twoWeekPlannedSchedules: list,
+          hasPreloadedPlannedSchedules: true,
+          todayPlannedLeaves: leaves,
+        };
+      }
     } catch {
       // 略過網路暫時異常，保留既有排休顯示
     }
-  }, []);
+  }, [userCacheKey]);
 
   const fetchData = async (isBackground = false) => {
     if (!isBackground && managers.length === 0 && allActivities.length === 0) setLoading(true);
@@ -433,23 +480,52 @@ export const DashboardPage: React.FC = () => {
         setManagers(validManagers);
         setAllActivities(validActivities);
         setActionItems(validActionItems);
-        if (Array.isArray(data.todayPlannedLeaves)) {
-          setTodayPlannedLeaves(data.todayPlannedLeaves);
+
+        const nextPlannedSchedules: PlannedScheduleItem[] = Array.isArray(data.plannedSchedules)
+          ? data.plannedSchedules.filter((s: any) => !isInactiveManager(s?.personName))
+          : [];
+        const hasServerPlanned = Array.isArray(data.plannedSchedules);
+        const nextTodayLeaves: TodayPlannedLeaveItem[] = Array.isArray(data.todayPlannedLeaves)
+          ? data.todayPlannedLeaves
+          : [];
+
+        if (hasServerPlanned) {
+          setTwoWeekPlannedSchedules(nextPlannedSchedules);
+          setHasPreloadedPlannedSchedules(true);
+          setTodayPlannedLeaves(nextTodayLeaves);
         } else {
-          void refreshTodayPlannedLeaves();
+          if (Array.isArray(data.todayPlannedLeaves)) {
+            setTodayPlannedLeaves(nextTodayLeaves);
+          }
+          void refreshTwoWeekPlannedSchedules();
         }
-        lastSuccessfulFetchAtRef.current = Date.now();
-        lastRevisionCheckAtRef.current = Date.now();
-        lastRevisionRef.current = typeof data.meta?.revision === 'number' ? data.meta.revision : null;
-        setLastUpdatedAt(
-          new Date().toLocaleTimeString('zh-TW', {
-            hour12: false,
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            timeZone: 'Asia/Taipei',
-          })
-        );
+
+        const fetchedAt = Date.now();
+        const nextRevision = typeof data.meta?.revision === 'number' ? data.meta.revision : null;
+        const formattedUpdatedAt = new Date().toLocaleTimeString('zh-TW', {
+          hour12: false,
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          timeZone: 'Asia/Taipei',
+        });
+        lastSuccessfulFetchAtRef.current = fetchedAt;
+        lastRevisionCheckAtRef.current = fetchedAt;
+        lastRevisionRef.current = nextRevision;
+        setLastUpdatedAt(formattedUpdatedAt);
+
+        dashboardMemoryCache = {
+          cacheKey: userCacheKey,
+          managers: validManagers,
+          allActivities: validActivities,
+          actionItems: validActionItems,
+          twoWeekPlannedSchedules: hasServerPlanned ? nextPlannedSchedules : twoWeekPlannedSchedules,
+          hasPreloadedPlannedSchedules: hasServerPlanned || hasPreloadedPlannedSchedules,
+          todayPlannedLeaves: Array.isArray(data.todayPlannedLeaves) ? nextTodayLeaves : todayPlannedLeaves,
+          revision: nextRevision,
+          fetchedAt,
+          lastUpdatedAt: formattedUpdatedAt,
+        };
       }
     } catch (err) {
       console.error("Failed to load dashboard data", err);
@@ -463,7 +539,19 @@ export const DashboardPage: React.FC = () => {
   fetchDataRef.current = fetchData;
 
   useEffect(() => {
-    fetchDataRef.current(); // 初始載入
+    // 若已有同帳號短期記憶體快取，先零延遲顯示舊畫面，並僅在 revision 異動時才背景更新
+    if (lastSuccessfulFetchAtRef.current > 0 && lastRevisionRef.current !== null) {
+      void (async () => {
+        const status = await getDashboardRevision();
+        if (!status || typeof status.revision !== 'number') return;
+        lastRevisionCheckAtRef.current = Date.now();
+        if (status.revision !== lastRevisionRef.current) {
+          await fetchDataRef.current(true);
+        }
+      })();
+    } else {
+      fetchDataRef.current(); // 初始載入
+    }
 
     // Check a tiny revision while visible; download the large dashboard only
     // after a write, or once daily as a safety refresh.
@@ -1932,6 +2020,8 @@ export const DashboardPage: React.FC = () => {
                   <ExecutivePlannedOverview
                     managers={managers}
                     allActivities={allActivities}
+                    initialSchedules={twoWeekPlannedSchedules}
+                    hasPreloadedSchedules={hasPreloadedPlannedSchedules}
                     onOpenFullPlanner={() => setActiveTab('planned')}
                   />
                 </Suspense>
@@ -2046,7 +2136,8 @@ export const DashboardPage: React.FC = () => {
                 <PlannedSchedulePanel
                   managers={managers}
                   allActivities={allActivities}
-                  onSchedulesMutated={refreshTodayPlannedLeaves}
+                  initialTwoWeekSchedules={hasPreloadedPlannedSchedules ? twoWeekPlannedSchedules : undefined}
+                  onSchedulesMutated={refreshTwoWeekPlannedSchedules}
                 />
               </Suspense>
             ) : activeTab === 'beauty' ? (
