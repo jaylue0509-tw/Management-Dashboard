@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, CheckCircle2, Clock, Sparkles, Users, ArrowRight, AlertCircle } from 'lucide-react';
 import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL, getAuthHeaders } from '../api/api';
-import { formatTaipeiReportTime, getTaipeiDateStr, getTaipeiTodayStr, shiftDateStr } from '../utils/time-utils';
+import { getTaipeiDateStr, getTaipeiTodayStr, shiftDateStr } from '../utils/time-utils';
 import { normalizeStoreName, getBusinessDepartment, isInactiveManager } from '../utils/store-region';
 import type { Manager, VisitRecord } from '../types';
 import {
@@ -341,7 +341,7 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
             <div
               key={`${person.role}-${person.name}`}
               onClick={onOpenFullPlanner}
-              className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2 cursor-pointer transition-all hover:shadow-xs ${
+              className={`rounded-xl border p-2.5 flex flex-col justify-start gap-2 cursor-pointer transition-all hover:shadow-xs ${
                 !hasPlan
                   ? 'bg-slate-50/70 border-dashed border-slate-300'
                   : isBeauty
@@ -394,46 +394,30 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
                     const shortDate = it.scheduleDate.slice(5).replace('-', '/');
                     const weekdayShort = getWeekdayLabel(it.scheduleDate).replace('週', '');
                     const slotLabel = it.timeSlot || '全天';
-                    const recordedAtLabel = formatTaipeiReportTime(it.updatedAt || it.createdAt);
 
                     return (
-                      <div
+                      <span
                         key={it.id}
-                        title={
-                          recordedAtLabel
-                            ? `預排日期：${it.scheduleDate}（週${weekdayShort}）${slotLabel}｜排定時間：${recordedAtLabel}${it.note ? `｜備註：${it.note}` : ''}`
-                            : `預排日期：${it.scheduleDate}（週${weekdayShort}）${slotLabel}${it.note ? `｜備註：${it.note}` : ''}`
-                        }
-                        className={`inline-flex flex-col gap-0.5 text-[11px] font-bold px-2 py-1 rounded-lg border ${
+                        title={`預排日期：${it.scheduleDate}（週${weekdayShort}）${slotLabel}${it.note ? `｜備註：${it.note}` : ''}`}
+                        className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border ${
                           isDone
                             ? 'bg-emerald-600 text-white border-emerald-600'
                             : 'bg-white text-slate-800 border-slate-200'
                         }`}
                       >
-                        <div className="inline-flex items-center gap-1">
-                          <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-indigo-600 text-[10px] font-extrabold'}>
-                            {shortDate}({weekdayShort})
-                          </span>
-                          <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-slate-500 text-[10px]'}>
-                            [{slotLabel}]
-                          </span>
-                          <span>{it.storeName || it.scheduleType}</span>
-                          {isDone ? (
-                            <CheckCircle2 size={11} className="shrink-0" />
-                          ) : (
-                            <Clock size={10} className="text-slate-400 shrink-0" />
-                          )}
-                        </div>
-                        {recordedAtLabel && (
-                          <div
-                            className={`text-[10px] font-semibold leading-none ${
-                              isDone ? 'text-emerald-100/90' : 'text-slate-400'
-                            }`}
-                          >
-                            排定：{recordedAtLabel}
-                          </div>
+                        <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-indigo-600 text-[10px] font-extrabold'}>
+                          {shortDate}({weekdayShort})
+                        </span>
+                        <span className={isDone ? 'text-emerald-100 text-[10px]' : 'text-slate-500 text-[10px]'}>
+                          [{slotLabel}]
+                        </span>
+                        <span>{it.storeName || it.scheduleType}</span>
+                        {isDone ? (
+                          <CheckCircle2 size={11} className="shrink-0" />
+                        ) : (
+                          <Clock size={10} className="text-slate-400 shrink-0" />
                         )}
-                      </div>
+                      </span>
                     );
                   })}
                 </div>
