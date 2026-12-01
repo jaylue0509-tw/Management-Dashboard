@@ -18,7 +18,7 @@ import {
   LocateFixed,
   Cloud,
 } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import type { Manager, VisitRecord } from '../types';
 import type { GeoPoint } from '../data/storeCoordinates';
 import {

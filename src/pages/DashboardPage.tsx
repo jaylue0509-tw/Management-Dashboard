@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useCallback, useEffect, useState, useMemo, useRef, lazy, Suspense } from 'react';
 import { HeaderBar } from '../components/HeaderBar';
 import { MobileBottomNav } from '../components/MobileBottomNav';
 import { SummaryCards } from '../components/SummaryCards';
@@ -9,10 +9,10 @@ import type { DashboardSummary, Manager, VisitRecord } from '../types';
 import { API_BASE_URL, getAuthHeaders, getDashboardData, getDashboardRevision } from '../api/api';
 import { RefreshCw, ArrowUp, AlertTriangle } from 'lucide-react';
 import { TopIssuesList } from '../components/TopIssuesList';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { useNavigate } from 'react-router-dom';
 import { normalizeUtcIso, getTaipeiDateStr, getTaipeiTodayStr, shiftDateStr, formatTaipeiReportTime, getMinutesAgo } from '../utils/time-utils';
-import { normalizeStoreName, normalizeRegionName, compareRegion, getBusinessDepartment, getBusinessDirector } from '../utils/store-region';
+import { normalizeStoreName, normalizeRegionName, compareRegion, getBusinessDepartment, getBusinessDirector, isInactiveManager } from '../utils/store-region';
 import { buildExpenseDashboardReport, DEFAULT_SUBSIDY_PER_KM } from '../utils/mileage-calculator';
 import { isStoreInBeautyDirectorScope } from '../data/beautyAuditConfig';
 import {
@@ -139,6 +139,17 @@ export const DashboardPage: React.FC = () => {
   const [allActivities, setAllActivities] = useState<VisitRecord[]>([]);
   const [managers, setManagers] = useState<Manager[]>([]);
   const [actionItems, setActionItems] = useState<any[]>([]);
+  const [todayPlannedLeaves, setTodayPlannedLeaves] = useState<
+    Array<{
+      id: string;
+      personName: string;
+      personRole: 'manager' | 'beauty_director';
+      department: string;
+      region: string;
+      timeSlot: string;
+      note: string;
+    }>
+  >([]);
   const [selectedManager, setSelectedManager] = useState<Manager | null>(null);
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
   const [timeRange, setTimeRange] = useState<string>('day');
@@ -301,6 +312,41 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
+  /**
+   * 輕量同步今日預排排休名單（僅查詢今日單日且不重拉名冊，用於舊版後端保底與預排異動後即時更新）
+   */
+  const refreshTodayPlannedLeaves = useCallback(async () => {
+    try {
+      const todayStr = getTaipeiTodayStr();
+      const params = new URLSearchParams({
+        start_date: todayStr,
+        end_date: todayStr,
+        include_roster: 'false',
+      });
+      const res = await fetch(`${API_BASE_URL}/planned-schedules?${params.toString()}`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const list = Array.isArray(json.schedules) ? json.schedules : [];
+      setTodayPlannedLeaves(
+        list
+          .filter((s: any) => s?.scheduleType === '排休/休假' && !isInactiveManager(s?.personName))
+          .map((s: any) => ({
+            id: String(s.id || ''),
+            personName: String(s.personName || '').trim(),
+            personRole: s.personRole === 'beauty_director' ? 'beauty_director' : 'manager',
+            department: String(s.department || ''),
+            region: String(s.region || ''),
+            timeSlot: String(s.timeSlot || '全天'),
+            note: String(s.note || ''),
+          }))
+      );
+    } catch {
+      // 略過網路暫時異常，保留既有排休顯示
+    }
+  }, []);
+
   const fetchData = async (isBackground = false) => {
     if (!isBackground && managers.length === 0 && allActivities.length === 0) setLoading(true);
     else setIsRefreshing(true);
@@ -318,8 +364,8 @@ export const DashboardPage: React.FC = () => {
               region,
               department,
               directorName: getBusinessDirector(department, region) || m.directorName,
-              areaManagerName: m.areaManagerName === '陳育廷' ? '' : m.areaManagerName,
-              deputyManagerName: m.deputyManagerName === '陳育廷' ? '' : m.deputyManagerName,
+              areaManagerName: isInactiveManager(m.areaManagerName) ? '' : m.areaManagerName,
+              deputyManagerName: isInactiveManager(m.deputyManagerName) ? '' : m.deputyManagerName,
             };
           });
         let validActivities = (data.activities || []).filter((a: any) => {
@@ -387,6 +433,11 @@ export const DashboardPage: React.FC = () => {
         setManagers(validManagers);
         setAllActivities(validActivities);
         setActionItems(validActionItems);
+        if (Array.isArray(data.todayPlannedLeaves)) {
+          setTodayPlannedLeaves(data.todayPlannedLeaves);
+        } else {
+          void refreshTodayPlannedLeaves();
+        }
         lastSuccessfulFetchAtRef.current = Date.now();
         lastRevisionCheckAtRef.current = Date.now();
         lastRevisionRef.current = typeof data.meta?.revision === 'number' ? data.meta.revision : null;
@@ -408,8 +459,11 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
+
   useEffect(() => {
-    fetchData(); // 初始載入
+    fetchDataRef.current(); // 初始載入
 
     // Check a tiny revision while visible; download the large dashboard only
     // after a write, or once daily as a safety refresh.
@@ -424,7 +478,7 @@ export const DashboardPage: React.FC = () => {
         lastRevisionCheckAtRef.current = Date.now();
         if (status.revision !== lastRevisionRef.current ||
           Date.now() - lastSuccessfulFetchAtRef.current >= 24 * 60 * 60 * 1000) {
-          await fetchData(true);
+          await fetchDataRef.current(true);
         }
       })().finally(() => {
         autoRefreshInFlightRef.current = false;
@@ -583,6 +637,104 @@ export const DashboardPage: React.FC = () => {
     const keyword = selectedDepartment.replace('營業', '');
     return uniqueManagers.filter(m => m.department.includes(keyword) || m.department === selectedDepartment);
   }, [uniqueManagers, selectedDepartment, user]);
+
+  // 彙整「今日排休人員」名單（同步合併「預排行程表」與「當日活動內容」兩處來源並去重）
+  const todayLeavePeople = useMemo(() => {
+    const todayStr = getTaipeiTodayStr();
+    const mgrMetaMap = new Map<string, { region: string; department: string }>();
+    for (const m of managers) {
+      const reg = normalizeRegionName(m.region);
+      const dept = getBusinessDepartment(reg) || m.department || '';
+      if (m.areaManagerName && !mgrMetaMap.has(m.areaManagerName)) {
+        mgrMetaMap.set(m.areaManagerName, { region: reg, department: dept });
+      }
+      if (m.deputyManagerName && !mgrMetaMap.has(m.deputyManagerName)) {
+        mgrMetaMap.set(m.deputyManagerName, { region: reg, department: dept });
+      }
+    }
+
+    const cleanLeaveNote = (raw?: string): string => {
+      const text = (raw || '')
+        .replace(/^🌴\s*/u, '')
+        .replace(/^排休[／/]休假[：:]\s*/u, '')
+        .trim();
+      return text || '排休/休假';
+    };
+
+    const byName = new Map<
+      string,
+      {
+        personName: string;
+        personRole: 'manager' | 'beauty_director';
+        region: string;
+        department: string;
+        timeSlot: string;
+        note: string;
+        source: 'planned' | 'activity';
+        activityRecord?: VisitRecord;
+      }
+    >();
+
+    // 1. 來源一：預排行程表今日排休
+    for (const item of todayPlannedLeaves) {
+      const name = (item.personName || '').trim();
+      if (!name || isInactiveManager(name)) continue;
+      const meta = mgrMetaMap.get(name);
+      const region = item.region || meta?.region || '';
+      const department = item.department || meta?.department || '';
+      byName.set(name, {
+        personName: name,
+        personRole: item.personRole,
+        region,
+        department,
+        timeSlot: item.timeSlot || '全天',
+        note: cleanLeaveNote(item.note),
+        source: 'planned',
+      });
+    }
+
+    // 2. 來源二：當日活動紀錄今日排休（若有則補充／覆蓋，並保留紀錄以便直接點選修改）
+    const leaveKeywordRe = /排休|休假|特休|補休|事假|病假|公假/;
+    for (const act of allActivities) {
+      if (getTaipeiDateStr(act.createdAt) !== todayStr) continue;
+      const isLeaveAct =
+        act.storeName === '排休/休假' ||
+        act.actionType === '排休/休假' ||
+        (['特殊行程', '總部行程', '會議行程'].includes(act.actionType) &&
+          leaveKeywordRe.test(`${act.storeName || ''} ${act.highlightDescription || ''}`));
+      if (!isLeaveAct) continue;
+
+      const name = (act.areaManagerName || '').trim();
+      if (!name || isInactiveManager(name)) continue;
+      const meta = mgrMetaMap.get(name);
+      const existing = byName.get(name);
+      const role: 'manager' | 'beauty_director' =
+        act.auditType === 'beauty' ? 'beauty_director' : existing?.personRole || 'manager';
+
+      byName.set(name, {
+        personName: name,
+        personRole: role,
+        region: existing?.region || normalizeRegionName(act.region) || meta?.region || '',
+        department: existing?.department || meta?.department || '',
+        timeSlot: existing?.timeSlot || '全天',
+        note: cleanLeaveNote(act.highlightDescription || existing?.note),
+        source: 'activity',
+        activityRecord: act,
+      });
+    }
+
+    const list = Array.from(byName.values());
+    if (user?.role === 'admin' && selectedDepartment !== 'all') {
+      const keyword = selectedDepartment.replace('營業', '');
+      return list.filter(
+        p =>
+          p.personRole === 'beauty_director' ||
+          p.department === selectedDepartment ||
+          p.department.includes(keyword)
+      );
+    }
+    return list;
+  }, [todayPlannedLeaves, allActivities, managers, selectedDepartment, user?.role]);
 
   const filteredActivities = useMemo(() => {
     // 區主管只看自己與轄下門市的動態
@@ -1411,121 +1563,197 @@ export const DashboardPage: React.FC = () => {
           <DashboardSkeleton />
         ) : (
           <>
-            {/* 當日活動內容／公務行程 狀態與新增修改快速操作列 */}
-            <div id="section-schedule" className="mb-4 sm:mb-5 bg-white border border-indigo-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col gap-2.5 sm:gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1 rounded-full text-xs font-extrabold">
-                    📅 區主管當日活動內容／行程管理
-                  </span>
-                  <span className="text-xs text-gray-500 font-medium hidden sm:inline">
-                    可隨時新增當日活動內容（總部／會議／特殊任務），或點選「修改當日活動內容」調整已填寫之行程與補充說明
-                  </span>
-                </div>
+            {/* 當日活動內容／公務行程 狀態與新增修改快速操作列 ＋ 右側「今日排休人員」專區框 */}
+            <div id="section-schedule" className="mb-4 sm:mb-5 bg-white border border-indigo-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col xl:flex-row xl:items-stretch gap-3">
+              {/* 左側：操作按鈕與今日特殊行程 */}
+              <div className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1 rounded-full text-xs font-extrabold">
+                      📅 區主管當日活動內容／行程管理
+                    </span>
+                    <span className="text-xs text-gray-500 font-medium hidden sm:inline">
+                      可隨時新增當日活動內容（總部／會議／特殊任務），或點選「修改當日活動內容」調整已填寫之行程與補充說明
+                    </span>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('planned')}
-                    className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 transition-all cursor-pointer flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
-                  >
-                    <span>🗓️ 預排行程表</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openCreateActivityModal(undefined, '總部行程')}
-                    className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-600 text-white hover:bg-indigo-700 transition-all cursor-pointer flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
-                  >
-                    <span>➕ 新增當日活動內容</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditActivityModal()}
-                    className="px-3 py-1.5 rounded-xl text-xs font-extrabold border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-500 hover:text-white hover:border-amber-500 transition-all cursor-pointer flex items-center justify-center gap-1 shadow-2xs whitespace-nowrap"
-                  >
-                    <span>✏️ 修改當日活動內容</span>
-                  </button>
-                  <div className="hidden md:block h-4 w-px bg-gray-200 mx-0.5" />
-                  {(['總部行程', '會議行程', '特殊行程', '排休/休假'] as const).map(sType => (
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                     <button
-                      key={sType}
                       type="button"
-                      onClick={() => openCreateActivityModal(undefined, sType)}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 shadow-2xs whitespace-nowrap ${sType === '排休/休假'
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white hover:border-emerald-600'
-                        : 'border-indigo-200 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'
-                        }`}
+                      onClick={() => setActiveTab('planned')}
+                      className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 transition-all cursor-pointer flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
                     >
-                      <span>
-                        {sType === '總部行程'
-                          ? '🏢'
-                          : sType === '會議行程'
-                            ? '📅'
-                            : sType === '特殊行程'
-                              ? '⭐'
-                              : '🌴'}
-                      </span>
-                      <span>+ {sType}</span>
+                      <span>🗓️ 預排行程表</span>
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => openCreateActivityModal(undefined, '總部行程')}
+                      className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-600 text-white hover:bg-indigo-700 transition-all cursor-pointer flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
+                    >
+                      <span>➕ 新增當日活動內容</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditActivityModal()}
+                      className="px-3 py-1.5 rounded-xl text-xs font-extrabold border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-500 hover:text-white hover:border-amber-500 transition-all cursor-pointer flex items-center justify-center gap-1 shadow-2xs whitespace-nowrap"
+                    >
+                      <span>✏️ 修改當日活動內容</span>
+                    </button>
+                    <div className="hidden md:block h-4 w-px bg-gray-200 mx-0.5" />
+                    {(['總部行程', '會議行程', '特殊行程', '排休/休假'] as const).map(sType => (
+                      <button
+                        key={sType}
+                        type="button"
+                        onClick={() => openCreateActivityModal(undefined, sType)}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 shadow-2xs whitespace-nowrap ${sType === '排休/休假'
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white hover:border-emerald-600'
+                          : 'border-indigo-200 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'
+                          }`}
+                      >
+                        <span>
+                          {sType === '總部行程'
+                            ? '🏢'
+                            : sType === '會議行程'
+                              ? '📅'
+                              : sType === '特殊行程'
+                                ? '⭐'
+                                : '🌴'}
+                        </span>
+                        <span>+ {sType}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              {/* 顯示今日已登記特殊行程之區主管清單（點擊自動定位至下方行程明細，或點選修改） */}
-              {filteredManagers.some(m => m.todaySchedules && m.todaySchedules.length > 0) && (
-                <div className="pt-2.5 border-t border-gray-100 flex flex-wrap gap-2">
-                  {filteredManagers
-                    .filter(m => m.todaySchedules && m.todaySchedules.length > 0)
-                    .map(m =>
-                      (m.todaySchedules || []).map((sch, sIdx) => {
-                        const matchedRecord = sch.recordId
-                          ? allActivities.find(a => a.recordId === sch.recordId)
-                          : allActivities.find(
-                            a => a.areaManagerName === m.areaManagerName && a.actionType === sch.type
-                          );
-                        const canEditThis =
-                          user?.role === 'admin' ||
-                          user?.name === m.areaManagerName ||
-                          user?.name === m.deputyManagerName ||
-                          (matchedRecord ? canEditActivityRecord(matchedRecord) : false);
-                        return (
-                          <div
-                            key={`${m.areaManagerName}-${sch.recordId || sIdx}`}
-                            className="inline-flex items-center gap-1.5 bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-200 px-2.5 py-1.5 rounded-xl text-xs shadow-2xs"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleJumpToSchedule(m.areaManagerName, sch.type)}
-                              className="inline-flex items-center gap-1.5 text-left cursor-pointer hover:opacity-85"
-                              title="點擊自動移至下方公務行程紀錄細節"
+                {/* 顯示今日已登記特殊行程之區主管清單（點擊自動定位至下方行程明細，或點選修改） */}
+                {filteredManagers.some(m => m.todaySchedules && m.todaySchedules.length > 0) && (
+                  <div className="pt-2.5 border-t border-gray-100 flex flex-wrap gap-2">
+                    {filteredManagers
+                      .filter(m => m.todaySchedules && m.todaySchedules.length > 0)
+                      .map(m =>
+                        (m.todaySchedules || []).map((sch, sIdx) => {
+                          const matchedRecord = sch.recordId
+                            ? allActivities.find(a => a.recordId === sch.recordId)
+                            : allActivities.find(
+                              a => a.areaManagerName === m.areaManagerName && a.actionType === sch.type
+                            );
+                          const canEditThis =
+                            user?.role === 'admin' ||
+                            user?.name === m.areaManagerName ||
+                            user?.name === m.deputyManagerName ||
+                            (matchedRecord ? canEditActivityRecord(matchedRecord) : false);
+                          return (
+                            <div
+                              key={`${m.areaManagerName}-${sch.recordId || sIdx}`}
+                              className="inline-flex items-center gap-1.5 bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-200 px-2.5 py-1.5 rounded-xl text-xs shadow-2xs"
                             >
-                              <span className="font-extrabold text-indigo-900">
-                                {sch.type === '總部行程' ? '🏢' : sch.type === '會議行程' ? '📅' : '⭐'} {m.areaManagerName}（{m.region}）
-                              </span>
-                              <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-bold text-[11px]">
-                                {sch.type}
-                              </span>
-                              <span className="text-gray-700 font-semibold">
-                                {sch.note}
-                              </span>
-                              <span className="text-indigo-600 font-extrabold text-[11px]">➔</span>
-                            </button>
-                            {canEditThis && (
                               <button
                                 type="button"
-                                onClick={() => openEditActivityModal(matchedRecord, m.areaManagerName)}
-                                className="ml-1 px-2 py-0.5 rounded-lg bg-white hover:bg-amber-500 text-indigo-700 hover:text-white border border-indigo-200 hover:border-amber-500 font-extrabold text-[11px] transition-colors cursor-pointer shrink-0"
-                                title="修改此筆當日活動內容"
+                                onClick={() => handleJumpToSchedule(m.areaManagerName, sch.type)}
+                                className="inline-flex items-center gap-1.5 text-left cursor-pointer hover:opacity-85"
+                                title="點擊自動移至下方公務行程紀錄細節"
                               >
-                                ✏️ 修改
+                                <span className="font-extrabold text-indigo-900">
+                                  {sch.type === '總部行程' ? '🏢' : sch.type === '會議行程' ? '📅' : '⭐'} {m.areaManagerName}（{m.region}）
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-bold text-[11px]">
+                                  {sch.type}
+                                </span>
+                                <span className="text-gray-700 font-semibold">
+                                  {sch.note}
+                                </span>
+                                <span className="text-indigo-600 font-extrabold text-[11px]">➔</span>
                               </button>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
+                              {canEditThis && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditActivityModal(matchedRecord, m.areaManagerName)}
+                                  className="ml-1 px-2 py-0.5 rounded-lg bg-white hover:bg-amber-500 text-indigo-700 hover:text-white border border-indigo-200 hover:border-amber-500 font-extrabold text-[11px] transition-colors cursor-pointer shrink-0"
+                                  title="修改此筆當日活動內容"
+                                >
+                                  ✏️ 修改
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                  </div>
+                )}
+              </div>
+
+              {/* 右側空白處專屬資訊框：今日排休人員一覽 */}
+              <div className="xl:w-[320px] 2xl:w-[360px] shrink-0 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/85 via-teal-50/50 to-white p-3 flex flex-col justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm leading-none">🌴</span>
+                    <span className="text-xs font-extrabold text-emerald-900 truncate">
+                      今日排休人員
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700/80 bg-white/80 border border-emerald-200/80 px-1.5 py-0.5 rounded-md">
+                      {getTaipeiTodayStr().slice(5).replace('-', '/')}
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${todayLeavePeople.length > 0
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200/80 text-slate-600'
+                      }`}
+                  >
+                    {todayLeavePeople.length > 0 ? `共 ${todayLeavePeople.length} 位` : '0 位'}
+                  </span>
                 </div>
-              )}
+
+                {todayLeavePeople.length === 0 ? (
+                  <div className="rounded-lg bg-white/80 border border-dashed border-emerald-200 px-2.5 py-2 text-xs text-slate-400 font-semibold">
+                    目前無排休
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-[112px] overflow-y-auto pr-0.5">
+                    {todayLeavePeople.map(person => {
+                      const canEditAct =
+                        person.activityRecord &&
+                        (user?.role === 'admin' || canEditActivityRecord(person.activityRecord));
+                      return (
+                        <button
+                          key={person.personName}
+                          type="button"
+                          onClick={() => {
+                            if (canEditAct && person.activityRecord) {
+                              openEditActivityModal(person.activityRecord, person.personName);
+                            } else {
+                              setActiveTab('planned');
+                            }
+                          }}
+                          title={
+                            canEditAct
+                              ? `${person.personName}｜${person.note}（點擊可修改）`
+                              : `${person.personName}｜${person.note}（點擊前往預排行程表查看）`
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white hover:bg-emerald-100/70 border border-emerald-200/90 text-xs shadow-2xs transition-colors cursor-pointer text-left max-w-full"
+                        >
+                          <span className="font-extrabold text-emerald-950 shrink-0">
+                            {person.personRole === 'beauty_director' ? '🌸' : '👔'} {person.personName}
+                          </span>
+                          {person.region && (
+                            <span className="text-[10px] font-bold text-emerald-700/85 shrink-0">
+                              ({person.region})
+                            </span>
+                          )}
+                          {person.timeSlot && person.timeSlot !== '全天' && (
+                            <span className="text-[10px] font-extrabold px-1 py-0.2 rounded bg-amber-100 text-amber-800 shrink-0">
+                              {person.timeSlot}
+                            </span>
+                          )}
+                          <span className="text-[11px] font-semibold text-slate-600 truncate max-w-[110px]">
+                            {person.note}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* 當日活動內容 新增／修改雙模式彈窗（按需懶載入） */}
@@ -1818,6 +2046,7 @@ export const DashboardPage: React.FC = () => {
                 <PlannedSchedulePanel
                   managers={managers}
                   allActivities={allActivities}
+                  onSchedulesMutated={refreshTodayPlannedLeaves}
                 />
               </Suspense>
             ) : activeTab === 'beauty' ? (

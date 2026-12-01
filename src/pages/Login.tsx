@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL } from '../api/api';
 import { Sparkles, ArrowRight, Building2, UserCircle, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 

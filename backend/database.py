@@ -5,7 +5,11 @@ import psycopg2
 from psycopg2 import pool
 from psycopg2.extras import Json
 from backend.security import pwd_context
-from backend.organization import business_department_for_region, business_director_for_department
+from backend.organization import (
+    INACTIVE_MANAGER_NAMES,
+    business_department_for_region,
+    business_director_for_department,
+)
 
 logger = logging.getLogger("dashboard-api")
 
@@ -242,7 +246,13 @@ def init_db():
                 """)
                 cur.execute("CREATE INDEX IF NOT EXISTS idx_planned_schedules_date ON planned_schedules (schedule_date);")
                 cur.execute("CREATE INDEX IF NOT EXISTS idx_planned_schedules_person ON planned_schedules (person_name);")
-                cur.execute("DELETE FROM planned_schedules WHERE person_name = '陳育廷';")
+                cur.execute("CREATE INDEX IF NOT EXISTS idx_planned_schedules_date_person ON planned_schedules (schedule_date, person_name);")
+                cur.execute("CREATE INDEX IF NOT EXISTS idx_planned_schedules_person_date ON planned_schedules (person_name, schedule_date);")
+                if INACTIVE_MANAGER_NAMES:
+                    cur.execute(
+                        "DELETE FROM planned_schedules WHERE person_name = ANY(%s);",
+                        (list(INACTIVE_MANAGER_NAMES),),
+                    )
             conn.commit()
 
             # 初始化預設帳號、2026 組織同步與美容總監專屬帳號（各自獨立容錯，避免任一步驟失敗影響後續建帳）

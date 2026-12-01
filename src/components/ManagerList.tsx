@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import type { Manager } from '../types';
 import { Users, TrendingUp, ArrowLeft, ChevronDown, ChevronUp, Compass, Clock } from 'lucide-react';
 

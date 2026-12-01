@@ -8,6 +8,14 @@ BUSINESS_DEPARTMENT_DIRECTORS = {
     "營業二處": "蔡嘉峯",
 }
 
+# 已離職／停用之區主管名單（集中管理，避免硬編碼散落於各路由與查詢條件）
+INACTIVE_MANAGER_NAMES: frozenset[str] = frozenset({"陳育廷"})
+
+
+def is_inactive_manager(name: str) -> bool:
+    """判斷主管姓名是否屬於已停用／排除名單。"""
+    return (name or "").strip() in INACTIVE_MANAGER_NAMES
+
 
 def business_department_for_region(region: str) -> str:
     """依區域決定營業處別，避免沿用匯入檔中的過時處別。"""

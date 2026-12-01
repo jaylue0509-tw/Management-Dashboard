@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SignatureCanvas from 'react-signature-canvas';
 import { Camera, Mic, Save, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle, Trash2, LogOut, KeyRound, Calendar, Clock, Wifi, WifiOff, History, Sparkles, AlertTriangle } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL, getAuthHeaders } from '../api/api';
 import { storeRegions } from '../data/storeRegions';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
@@ -368,6 +368,13 @@ export const AuditApp = () => {
     setTimeout(() => setSaveToast(false), 2500);
   };
 
+  const restoreDraftRef = useRef(restoreDraft);
+  restoreDraftRef.current = restoreDraft;
+  const fetchLastAuditRecordRef = useRef(fetchLastAuditRecord);
+  fetchLastAuditRecordRef.current = fetchLastAuditRecord;
+  const saveDraftSafeRef = useRef(saveDraftSafe);
+  saveDraftSafeRef.current = saveDraftSafe;
+
   // 進入頁面時無損自動還原草稿，避免主管手誤點擊取消而遺失心血
   useEffect(() => {
     // 載入多門市草稿字典
@@ -390,7 +397,7 @@ export const AuditApp = () => {
         );
 
         if (hasContent) {
-          restoreDraft(draft);
+          restoreDraftRef.current(draft);
         }
       } catch (e) {
         console.error('Failed to parse draft', e);
@@ -404,7 +411,7 @@ export const AuditApp = () => {
       setStoreName(queryStore);
       setCurrentStep(1);
       fetchActionItems(queryStore);
-      fetchLastAuditRecord(queryStore);
+      fetchLastAuditRecordRef.current(queryStore);
     } else if (querySchedule) {
       setTaskType('總部行程');
       setCurrentStep(1);
@@ -429,7 +436,7 @@ export const AuditApp = () => {
   // 表單變更時自動儲存草稿
   useEffect(() => {
     if (!isDraftRestored) return;
-    saveDraftSafe();
+    saveDraftSafeRef.current();
   }, [storeName, mgrName, auditMode, selectedTopics, coreChecks, categoryChecks, categoryRemarks, customItems, pdcaResults, newActionItems, overallRating, photoPairs, defectPhotos, currentStep, visitDate, visitTime, isCustomTime, isDraftRestored]);
 
   /**

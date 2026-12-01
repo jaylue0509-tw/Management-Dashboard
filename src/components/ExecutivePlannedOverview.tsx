@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, CheckCircle2, Clock, Sparkles, Users, ArrowRight, AlertCircle } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL, getAuthHeaders } from '../api/api';
 import { getTaipeiDateStr, getTaipeiTodayStr, shiftDateStr } from '../utils/time-utils';
-import { normalizeStoreName, getBusinessDepartment } from '../utils/store-region';
+import { normalizeStoreName, getBusinessDepartment, isInactiveManager } from '../utils/store-region';
 import type { Manager, VisitRecord } from '../types';
 import type { PlannedScheduleItem, RosterPerson } from './PlannedSchedulePanel';
 import { BEAUTY_DIRECTORS_CONFIG } from '../data/beautyAuditConfig';
@@ -86,7 +86,7 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
       for (const m of managers) {
         if (!m.storeName || m.storeName.includes('測試')) continue;
         const name = (m.areaManagerName || '').trim();
-        if (!name || name === '無' || name === '陳育廷') continue;
+        if (!name || name === '無' || isInactiveManager(name)) continue;
         if (!map.has(name)) {
           map.set(name, {
             name,
@@ -119,7 +119,7 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
       }));
     }
 
-    const combined = [...mgrs.filter(p => p.name !== '陳育廷').map(p => ({
+    const combined = [...mgrs.filter(p => !isInactiveManager(p.name)).map(p => ({
       ...p,
       department: getBusinessDepartment(p.region) || p.department,
     })), ...bds];

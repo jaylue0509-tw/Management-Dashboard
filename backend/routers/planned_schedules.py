@@ -1,11 +1,13 @@
 import logging
 import re
+import threading
+import time
 import uuid
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from psycopg2.extras import Json
+from psycopg2.extras import Json, execute_values
 
 from backend.database import (
     BEAUTY_DEPT_2_EXTRA_STORES,
@@ -14,7 +16,12 @@ from backend.database import (
     is_store_in_beauty_department,
     sync_beauty_directors,
 )
-from backend.organization import business_department_for_region, business_director_for_department
+from backend.organization import (
+    INACTIVE_MANAGER_NAMES,
+    business_department_for_region,
+    business_director_for_department,
+    is_inactive_manager,
+)
 from backend.security import get_current_user
 
 logger = logging.getLogger("dashboard-api")
@@ -27,6 +34,20 @@ ALLOWED_ROLES = {"manager", "beauty_director"}
 # 模組層一次性快取旗標：避免每次 GET/POST/PUT/DELETE /planned-schedules 都重跑 DDL 與同步，節省 Neon 耗用並加速回應
 _PLANNED_TABLE_READY = False
 _BEAUTY_DIRECTORS_SYNCED = False
+
+# 名冊短期記憶體快取（預設 5 分鐘），避免每次換週或編修單筆行程都重讀整份 store/users 表
+_ROSTER_CACHE_TTL_SECONDS = 300.0
+_ROSTER_CACHE_LOCK = threading.Lock()
+_ROSTER_CACHE_DATA: Optional[dict] = None
+_ROSTER_CACHE_EXPIRES_AT: float = 0.0
+
+
+def invalidate_roster_cache() -> None:
+    """當管理員異動帳號或轄屬門市時清除名冊快取，確保預排中心即時同步最新組織"""
+    global _ROSTER_CACHE_DATA, _ROSTER_CACHE_EXPIRES_AT
+    with _ROSTER_CACHE_LOCK:
+        _ROSTER_CACHE_DATA = None
+        _ROSTER_CACHE_EXPIRES_AT = 0.0
 
 
 class PlannedScheduleCreateReq(BaseModel):
@@ -74,6 +95,12 @@ def _ensure_planned_table(cur) -> bool:
         );
         """
     )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_planned_schedules_date_person ON planned_schedules (schedule_date, person_name);"
+    )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_planned_schedules_person_date ON planned_schedules (person_name, schedule_date);"
+    )
     _PLANNED_TABLE_READY = True
     return True
 
@@ -112,7 +139,7 @@ def _build_full_roster(cur) -> dict:
             director = expected_director
 
         for name, is_deputy in ((area_mgr, False), (deputy_mgr, True)):
-            if not name or name in ("無", "陳育廷"):
+            if not name or name == "無" or is_inactive_manager(name):
                 continue
             if name not in mgr_map:
                 mgr_map[name] = {
@@ -135,10 +162,19 @@ def _build_full_roster(cur) -> dict:
             if s_name not in entry["stores"]:
                 entry["stores"].append(s_name)
 
-    # 補充 users 表中角色為 manager 且仍有轄屬門市之帳號（排除已無門市之離職／舊帳號）
-    cur.execute(
-        "SELECT name, assigned_stores, department, supervisor FROM users WHERE role = 'manager' AND username != '陳育廷' AND name != '陳育廷' ORDER BY name ASC"
-    )
+    # 補充 users 表中角色為 manager 且仍有轄屬門市之帳號（排除已無門市或停用名單之舊帳號）
+    if INACTIVE_MANAGER_NAMES:
+        inactive_list = list(INACTIVE_MANAGER_NAMES)
+        cur.execute(
+            "SELECT name, assigned_stores, department, supervisor FROM users "
+            "WHERE role = 'manager' AND NOT (username = ANY(%s)) AND NOT (name = ANY(%s)) "
+            "ORDER BY name ASC",
+            (inactive_list, inactive_list),
+        )
+    else:
+        cur.execute(
+            "SELECT name, assigned_stores, department, supervisor FROM users WHERE role = 'manager' ORDER BY name ASC"
+        )
     for u_name, u_stores, u_dept, u_sup in cur.fetchall():
         clean_name = str(u_name or "").strip()
         valid_stores = [s for s in (u_stores or []) if s and "測試" not in s]
@@ -203,6 +239,21 @@ def _build_full_roster(cur) -> dict:
     }
 
 
+def _get_cached_full_roster(cur) -> dict:
+    """讀取含 5 分鐘 TTL 快取之完整組織名冊，避免高頻換週或編修時重複掃描 store 與 users 表"""
+    global _ROSTER_CACHE_DATA, _ROSTER_CACHE_EXPIRES_AT
+    now = time.monotonic()
+    with _ROSTER_CACHE_LOCK:
+        if _ROSTER_CACHE_DATA is not None and now < _ROSTER_CACHE_EXPIRES_AT:
+            return _ROSTER_CACHE_DATA
+
+    fresh = _build_full_roster(cur)
+    with _ROSTER_CACHE_LOCK:
+        _ROSTER_CACHE_DATA = fresh
+        _ROSTER_CACHE_EXPIRES_AT = time.monotonic() + _ROSTER_CACHE_TTL_SECONDS
+    return fresh
+
+
 def _get_allowed_person_names(user: dict, roster: dict) -> set[str]:
     """計算當前登入者允許檢視或編輯之預排行程人員姓名集合"""
     role = user.get("role")
@@ -233,10 +284,12 @@ def _get_allowed_person_names(user: dict, roster: dict) -> set[str]:
 def list_planned_schedules(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    include_roster: bool = True,
     user: dict = Depends(get_current_user),
 ):
     """
-    取得指定日期區間內的「區經理預排行程」與「美容總監預排行程」及對應人員名冊
+    取得指定日期區間內的「區經理預排行程」與「美容總監預排行程」及對應人員名冊。
+    前端首次載入拿到名冊後，後續切換週次可帶 include_roster=false 省去重複傳輸名冊資料。
     """
     if start_date and not DATE_RE.match(start_date):
         raise HTTPException(status_code=400, detail="start_date 格式須為 YYYY-MM-DD")
@@ -256,22 +309,26 @@ def list_planned_schedules(
             if _ensure_planned_table(cur):
                 conn.commit()
 
-            roster = _build_full_roster(cur)
+            roster = _get_cached_full_roster(cur)
             allowed_names = _get_allowed_person_names(user, roster)
 
-            # 依權限過濾名冊
-            if user.get("role") == "admin":
-                filtered_mgrs = roster["areaManagers"]
-                filtered_bds = roster["beautyDirectors"]
-            elif user.get("role") == "beauty_director":
-                filtered_mgrs = []
-                filtered_bds = [b for b in roster["beautyDirectors"] if b["name"] in allowed_names]
-            else:
-                filtered_mgrs = [m for m in roster["areaManagers"] if m["name"] in allowed_names]
-                filtered_bds = []
+            # 依權限過濾名冊（僅在 include_roster=True 時組裝回傳）
+            filtered_mgrs: list[dict] = []
+            filtered_bds: list[dict] = []
+            if include_roster:
+                if user.get("role") == "admin":
+                    filtered_mgrs = roster["areaManagers"]
+                    filtered_bds = roster["beautyDirectors"]
+                elif user.get("role") == "beauty_director":
+                    filtered_bds = [b for b in roster["beautyDirectors"] if b["name"] in allowed_names]
+                else:
+                    filtered_mgrs = [m for m in roster["areaManagers"] if m["name"] in allowed_names]
 
-            conditions = ["person_name <> '陳育廷'"]
+            conditions: list[str] = []
             params: list = []
+            if INACTIVE_MANAGER_NAMES:
+                conditions.append("NOT (person_name = ANY(%s))")
+                params.append(list(INACTIVE_MANAGER_NAMES))
             if start_date:
                 conditions.append("schedule_date >= %s")
                 params.append(start_date)
@@ -281,11 +338,11 @@ def list_planned_schedules(
 
             if user.get("role") != "admin":
                 if not allowed_names:
-                    return {
-                        "schedules": [],
-                        "areaManagers": filtered_mgrs,
-                        "beautyDirectors": filtered_bds,
-                    }
+                    empty_res: dict = {"schedules": []}
+                    if include_roster:
+                        empty_res["areaManagers"] = filtered_mgrs
+                        empty_res["beautyDirectors"] = filtered_bds
+                    return empty_res
                 conditions.append("person_name = ANY(%s)")
                 params.append(list(allowed_names))
 
@@ -324,11 +381,11 @@ def list_planned_schedules(
         for r in rows
     ]
 
-    return {
-        "schedules": schedules,
-        "areaManagers": filtered_mgrs,
-        "beautyDirectors": filtered_bds,
-    }
+    result: dict = {"schedules": schedules}
+    if include_roster:
+        result["areaManagers"] = filtered_mgrs
+        result["beautyDirectors"] = filtered_bds
+    return result
 
 
 @router.post("/planned-schedules")
@@ -374,7 +431,7 @@ def create_planned_schedule(
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             _ensure_planned_table(cur)
-            roster = _build_full_roster(cur)
+            roster = _get_cached_full_roster(cur)
             allowed_names = _get_allowed_person_names(user, roster)
             if user.get("role") != "admin" and person_name not in allowed_names:
                 raise HTTPException(status_code=403, detail="您僅能新增自己轄屬範圍的預排行程")
@@ -388,17 +445,11 @@ def create_planned_schedule(
             region = matched_person["region"]
 
             created_items = []
+            insert_rows = []
+            now_iso = now_utc.isoformat() + "Z"
             for st_name in target_stores:
                 item_id = str(uuid.uuid4())
-                cur.execute(
-                    """
-                    INSERT INTO planned_schedules (
-                        id, person_name, person_role, department, region,
-                        schedule_date, time_slot, schedule_type, store_name,
-                        note, created_by, created_at, updated_at
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
+                insert_rows.append(
                     (
                         item_id,
                         person_name,
@@ -413,7 +464,7 @@ def create_planned_schedule(
                         actor,
                         now_utc,
                         now_utc,
-                    ),
+                    )
                 )
                 created_items.append(
                     {
@@ -428,10 +479,23 @@ def create_planned_schedule(
                         "storeName": st_name,
                         "note": note,
                         "createdBy": actor,
-                        "createdAt": now_utc.isoformat() + "Z",
-                        "updatedAt": now_utc.isoformat() + "Z",
+                        "createdAt": now_iso,
+                        "updatedAt": now_iso,
                     }
                 )
+
+            execute_values(
+                cur,
+                """
+                INSERT INTO planned_schedules (
+                    id, person_name, person_role, department, region,
+                    schedule_date, time_slot, schedule_type, store_name,
+                    note, created_by, created_at, updated_at
+                )
+                VALUES %s
+                """,
+                insert_rows,
+            )
 
             cur.execute(
                 """
@@ -482,7 +546,7 @@ def update_planned_schedule(
                 raise HTTPException(status_code=404, detail="找不到該筆預排行程")
 
             person_name, cur_date, cur_slot, cur_type, cur_store, cur_note = row
-            roster = _build_full_roster(cur)
+            roster = _get_cached_full_roster(cur)
             allowed_names = _get_allowed_person_names(user, roster)
             if user.get("role") != "admin" and person_name not in allowed_names:
                 raise HTTPException(status_code=403, detail="您無權限修改此筆預排行程")
@@ -550,7 +614,7 @@ def delete_planned_schedule(
                 raise HTTPException(status_code=404, detail="找不到該筆預排行程")
 
             person_name, cur_date, cur_type, cur_store = row
-            roster = _build_full_roster(cur)
+            roster = _get_cached_full_roster(cur)
             allowed_names = _get_allowed_person_names(user, roster)
             if user.get("role") != "admin" and person_name not in allowed_names:
                 raise HTTPException(status_code=403, detail="您無權限刪除此筆預排行程")

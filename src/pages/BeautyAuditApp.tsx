@@ -25,7 +25,7 @@ import {
   AlertTriangle,
   Link2,
 } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL, getAuthHeaders } from '../api/api';
 import { storeRegions } from '../data/storeRegions';
 import {

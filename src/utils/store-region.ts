@@ -18,6 +18,12 @@ export const BUSINESS_DEPARTMENT_DIRECTORS: Record<string, string> = {
   '營業二處': '蔡嘉峯',
 };
 
+/** 已停用／排除顯示之區主管名單（單一來源，避免硬編碼散落於各頁面） */
+export const INACTIVE_MANAGER_NAMES = new Set<string>(['陳育廷']);
+
+export const isInactiveManager = (name?: string): boolean =>
+  Boolean(name && INACTIVE_MANAGER_NAMES.has(name.trim()));
+
 /** 區域顯示順序依現行營業處組織排列。 */
 export const REGION_ORDER: string[] = [
   ...BUSINESS_DEPARTMENT_REGIONS['營業一處'],

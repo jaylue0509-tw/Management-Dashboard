@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { KeyRound, X, Eye, EyeOff } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL } from '../api/api';
 
 const API_URL = `${API_BASE_URL}/auth/change-password`;

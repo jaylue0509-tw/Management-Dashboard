@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import type { Manager } from '../types';
 import { MapPin, Building, Users, Sparkles, UserCheck } from 'lucide-react';
 import { importManagers } from '../api/api';

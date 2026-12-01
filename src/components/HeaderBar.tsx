@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, ClipboardSignature, LayoutDashboard, ChevronDown, Settings, KeyRound, LogOut, UserCheck, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { ChangePasswordModal } from './ChangePasswordModal';
 
 interface Props {

@@ -13,6 +13,7 @@ from backend.database import (
     sync_beauty_directors,
     sync_region_reorg_2026,
 )
+from backend.organization import INACTIVE_MANAGER_NAMES
 from backend.security import get_current_user, get_optional_user
 from backend.schemas import Manager
 from backend.utils import _normalize_activity_time
@@ -293,10 +294,52 @@ def get_dashboard_data(
                     or (i.get("storeName") in dept_store_names and i.get("auditDepartment") == "美容")
                 ]
 
+            # 4. 彙整「今日排休／休假」預排名單（走 idx_planned_schedules_date_person 索引，極輕量）
+            today_planned_leaves: list[dict] = []
+            try:
+                leave_conditions = [
+                    "schedule_date = to_char((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date, 'YYYY-MM-DD')",
+                    "schedule_type = '排休/休假'",
+                ]
+                leave_params: list = []
+                if INACTIVE_MANAGER_NAMES:
+                    leave_conditions.append("NOT (person_name = ANY(%s))")
+                    leave_params.append(list(INACTIVE_MANAGER_NAMES))
+                if user and user.get("role") == "manager":
+                    leave_conditions.append("person_name = ANY(%s)")
+                    leave_params.append(list(scoped_manager_names))
+                elif user and user.get("role") == "beauty_director":
+                    leave_conditions.append("btrim(person_name) = %s")
+                    leave_params.append((user.get("name") or "").strip())
+
+                leave_query = (
+                    "SELECT id, person_name, person_role, department, region, time_slot, note "
+                    "FROM planned_schedules WHERE "
+                    + " AND ".join(leave_conditions)
+                    + " ORDER BY person_role DESC, person_name ASC LIMIT 100"
+                )
+                cur.execute(leave_query, tuple(leave_params))
+                today_planned_leaves = [
+                    {
+                        "id": r[0],
+                        "personName": r[1],
+                        "personRole": r[2] or "manager",
+                        "department": r[3] or "",
+                        "region": r[4] or "",
+                        "timeSlot": r[5] or "全天",
+                        "note": r[6] or "",
+                    }
+                    for r in cur.fetchall()
+                ]
+            except Exception as e:
+                logger.warning("Failed to fetch today_planned_leaves: %s", e)
+                conn.rollback()
+
             return {
                 "managers": managers,
                 "activities": activities,
                 "actionItems": action_items,
+                "todayPlannedLeaves": today_planned_leaves,
                 "meta": {
                     "revision": revision,
                     "activityCount": len(activities),

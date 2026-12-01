@@ -7,6 +7,7 @@ from psycopg2.extras import Json
 from pydantic import BaseModel
 
 from backend.database import get_db_connection
+from backend.organization import INACTIVE_MANAGER_NAMES
 from backend.security import pwd_context, get_current_user
 from backend.utils import _normalize_store
 
@@ -28,9 +29,14 @@ def get_users(user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Forbidden")
     with get_db_connection() as conn:
         with conn.cursor() as cur:
-            # 確保已移除之舊帳號「陳育廷」不再出現於後台與資料庫
-            cur.execute("DELETE FROM users WHERE username = '陳育廷' OR name = '陳育廷'")
-            conn.commit()
+            # 確保集中定義之已停用帳號不再出現於後台與資料庫
+            if INACTIVE_MANAGER_NAMES:
+                inactive_list = list(INACTIVE_MANAGER_NAMES)
+                cur.execute(
+                    "DELETE FROM users WHERE username = ANY(%s) OR name = ANY(%s)",
+                    (inactive_list, inactive_list),
+                )
+                conn.commit()
             cur.execute(
                 "SELECT username, role, name, assigned_stores, must_change_password, nickname, department, supervisor FROM users WHERE role IN ('manager', 'beauty_director') ORDER BY role DESC, name ASC"
             )
@@ -138,6 +144,11 @@ def update_user(req: UserUpdateReq, user: dict = Depends(get_current_user)):
             """, (log_id, action, req.username, user.get("name", "admin"), Json(before_data) if before_data else None, Json(after_data), datetime.utcnow()))
             
         conn.commit()
+    try:
+        from backend.routers.planned_schedules import invalidate_roster_cache
+        invalidate_roster_cache()
+    except ImportError:
+        pass
     return {"success": True}
 
 @router.get("/audit-logs")

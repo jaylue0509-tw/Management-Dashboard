@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Users, History, Save, Plus, ShieldCheck, X } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/auth-context';
 import { API_BASE_URL } from '../api/api';
 import { storeRegions } from '../data/storeRegions';
 
@@ -38,15 +38,7 @@ export const AdminSettings: React.FC = () => {
   const { token, user } = useAuth();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (user?.role !== 'admin') {
-      navigate('/dashboard');
-      return;
-    }
-    fetchData();
-  }, [user, navigate]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       const [usersRes, logsRes] = await Promise.all([
@@ -61,7 +53,15 @@ export const AdminSettings: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') {
+      navigate('/dashboard');
+      return;
+    }
+    fetchData();
+  }, [user, navigate, fetchData]);
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();

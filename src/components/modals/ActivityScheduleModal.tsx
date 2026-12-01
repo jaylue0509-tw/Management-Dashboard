@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X } from 'lucide-react';
 import type { Manager, VisitRecord } from '../../types';
 import { getTaipeiDateStr, getTaipeiTodayStr, shiftDateStr } from '../../utils/time-utils';
@@ -91,15 +91,18 @@ export const ActivityScheduleModal: React.FC<Props> = ({
     setScheduleDuration(record.expectedStayMinutes || 240);
   };
 
-  // 初始載入或變更 initialRecord 時填入表單
+  const editableRecordsRef = useRef<VisitRecord[]>(editableRecords);
+  editableRecordsRef.current = editableRecords;
+
+  // 初始載入或變更 initialRecord 時填入表單（以 ref 讀取最新清單，避免背景更新覆蓋正在輸入的內容）
   useEffect(() => {
     if (!isOpen) return;
 
     if (mode === 'edit') {
       if (initialRecord) {
         loadRecord(initialRecord);
-      } else if (editableRecords.length > 0) {
-        loadRecord(editableRecords[0]);
+      } else if (editableRecordsRef.current.length > 0) {
+        loadRecord(editableRecordsRef.current[0]);
       } else {
         setSelectedRecordId(null);
         setScheduleDate(getTaipeiTodayStr());
