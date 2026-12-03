@@ -19,6 +19,7 @@ interface ExecutiveScheduleTableProps {
   periodLabel: string;
   todayStr: string;
   highlightedPersonName?: string | null;
+  focusNonce?: number;
   isScheduleCompleted: (item: PlannedScheduleItem) => boolean;
   onCreateSchedule: (person: RosterPerson, dateStr?: string, presetType?: string) => void;
   onEditSchedule: (item: PlannedScheduleItem) => void;
@@ -40,6 +41,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
   periodLabel,
   todayStr,
   highlightedPersonName = null,
+  focusNonce = 0,
   isScheduleCompleted,
   onCreateSchedule,
   onEditSchedule,
@@ -47,8 +49,10 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
   const [tableWeekFocus, setTableWeekFocus] = useState<'week1' | 'week2' | 'both'>('week1');
   const [tableScrollWidth, setTableScrollWidth] = useState<number>(1680);
 
+  const tableCardRef = useRef<HTMLDivElement | null>(null);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const tableElementRef = useRef<HTMLTableElement | null>(null);
+  const theadRef = useRef<HTMLTableSectionElement | null>(null);
   const topScrollbarRef = useRef<HTMLDivElement | null>(null);
   const syncingScrollRef = useRef<'top' | 'table' | null>(null);
 
@@ -123,8 +127,33 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
     if (topScrollbarRef.current) topScrollbarRef.current.scrollLeft = 0;
   }, [tableWeekFocus, viewWeeks, anchorDate]);
 
+  // 由首頁長官速覽點選特定主管跳轉過來時，精準捲動外層頁面與內層凍結窗格至該位主管列
+  useEffect(() => {
+    if (!highlightedPersonName) return;
+
+    const timer = window.setTimeout(() => {
+      const cardEl = tableCardRef.current;
+      const container = tableScrollRef.current;
+      const rowEl = document.getElementById(`planned-row-${highlightedPersonName}`);
+      if (!container || !rowEl) return;
+
+      if (cardEl) {
+        const cardTop = cardEl.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({ top: Math.max(0, cardTop - 76), behavior: 'smooth' });
+      }
+
+      const containerRect = container.getBoundingClientRect();
+      const rowRect = rowEl.getBoundingClientRect();
+      const theadHeight = theadRef.current?.getBoundingClientRect().height || 84;
+      const targetTop = container.scrollTop + (rowRect.top - containerRect.top) - theadHeight - 12;
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    }, 100);
+
+    return () => window.clearTimeout(timer);
+  }, [highlightedPersonName, focusNonce, people.length]);
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+    <div ref={tableCardRef} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden scroll-mt-[76px]">
       {/* 頂部固定控制列（位於凍結窗格正上方，永遠不遮擋日期表頭） */}
       <div className="bg-slate-50 border-b border-slate-200 px-3.5 sm:px-4 py-2.5 space-y-2">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -280,7 +309,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
           ref={tableElementRef}
           className={`w-full border-separate border-spacing-0 text-xs ${isTableSideBySide ? 'min-w-[1680px]' : 'min-w-[820px] lg:min-w-[920px]'}`}
         >
-          <thead className="sticky top-0 z-20 shadow-[0_2px_6px_rgba(15,23,42,0.08)]">
+          <thead ref={theadRef} className="sticky top-0 z-20 shadow-[0_2px_6px_rgba(15,23,42,0.08)]">
             {viewWeeks > 1 && (
               <tr>
                 <th className="sticky left-0 z-30 bg-slate-100 px-2.5 sm:px-3 py-1.5 text-left text-[11px] font-extrabold text-slate-500 border-b border-r border-slate-200 w-32 md:w-40 lg:w-44 xl:w-48 max-w-[136px] md:max-w-[168px] lg:max-w-[184px] xl:max-w-[200px]">
@@ -373,7 +402,12 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
                         onClick={() => {
                           if (cellItems.length === 0) onCreateSchedule(person, dStr);
                         }}
-                        className={`px-1.5 py-2 border-b border-r border-slate-100 align-top min-w-[108px] cursor-pointer hover:bg-slate-50 ${isToday ? 'bg-blue-50/30' : ''
+                        className={`px-1.5 py-2 border-b border-r border-slate-100 align-top min-w-[108px] cursor-pointer hover:bg-slate-50 ${
+                          isHighlighted
+                            ? 'bg-blue-50/90'
+                            : isToday
+                              ? 'bg-blue-50/30'
+                              : ''
                           } ${isSecondWeekStart ? 'border-l-2 border-l-slate-300' : ''}`}
                       >
                         <div className="space-y-1">

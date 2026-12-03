@@ -278,13 +278,13 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
     setHighlightedPersonName(targetName);
 
     const scrollTimer = window.setTimeout(() => {
-      const targetEl =
-        document.getElementById(`planned-row-${targetName}`) ||
-        document.getElementById(`planned-card-${targetName}`);
-      if (targetEl) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!compactExecutiveTable || user?.role !== 'admin') {
+        const cardEl = document.getElementById(`planned-card-${targetName}`);
+        if (cardEl) {
+          cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
       }
-    }, 80);
+    }, 100);
 
     if (highlightTimerRef.current !== null) {
       window.clearTimeout(highlightTimerRef.current);
@@ -292,12 +292,12 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedPersonName(prev => (prev === targetName ? null : prev));
       highlightTimerRef.current = null;
-    }, 2800);
+    }, 3500);
 
     return () => {
       window.clearTimeout(scrollTimer);
     };
-  }, [focusPerson, loading, user?.role]);
+  }, [focusPerson, loading, user?.role, compactExecutiveTable]);
 
   // 依人員姓名預先彙整當期行程
   const schedulesByPerson = useMemo(() => {
@@ -842,6 +842,7 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
           periodLabel={periodLabel}
           todayStr={todayStr}
           highlightedPersonName={highlightedPersonName}
+          focusNonce={focusPerson?.ts || 0}
           isScheduleCompleted={isScheduleCompleted}
           onCreateSchedule={openCreateModal}
           onEditSchedule={openEditModal}

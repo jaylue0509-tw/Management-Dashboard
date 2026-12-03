@@ -52,7 +52,7 @@ export const PersonScheduleCard: React.FC<PersonScheduleCardProps> = React.memo(
   return (
     <div
       id={`planned-card-${person.name}`}
-      className={`bg-white rounded-2xl border overflow-hidden transition-all ${
+      className={`bg-white rounded-2xl border overflow-hidden transition-all scroll-mt-[84px] ${
         isHighlighted
           ? 'border-blue-500 ring-2 ring-blue-400/70 shadow-md'
           : isBeauty
