@@ -292,7 +292,7 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedPersonName(prev => (prev === targetName ? null : prev));
       highlightTimerRef.current = null;
-    }, 3500);
+    }, 6000);
 
     return () => {
       window.clearTimeout(scrollTimer);

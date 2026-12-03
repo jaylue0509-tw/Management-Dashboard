@@ -127,10 +127,11 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
     if (topScrollbarRef.current) topScrollbarRef.current.scrollLeft = 0;
   }, [tableWeekFocus, viewWeeks, anchorDate]);
 
-  // 由首頁長官速覽點選特定主管跳轉過來時，精準捲動外層頁面與內層凍結窗格至該位主管列
+  // 由首頁長官速覽點選特定主管跳轉過來時，先定位外層視窗再捲動內層凍結窗格，避免兩個 smooth scroll 同時執行互相取消
   useEffect(() => {
     if (!highlightedPersonName) return;
 
+    let rafId = 0;
     const timer = window.setTimeout(() => {
       const cardEl = tableCardRef.current;
       const container = tableScrollRef.current;
@@ -139,17 +140,22 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
 
       if (cardEl) {
         const cardTop = cardEl.getBoundingClientRect().top + window.scrollY;
-        window.scrollTo({ top: Math.max(0, cardTop - 76), behavior: 'smooth' });
+        window.scrollTo({ top: Math.max(0, cardTop - 76), behavior: 'auto' });
       }
 
-      const containerRect = container.getBoundingClientRect();
-      const rowRect = rowEl.getBoundingClientRect();
-      const theadHeight = theadRef.current?.getBoundingClientRect().height || 84;
-      const targetTop = container.scrollTop + (rowRect.top - containerRect.top) - theadHeight - 12;
-      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-    }, 100);
+      rafId = window.requestAnimationFrame(() => {
+        const containerRect = container.getBoundingClientRect();
+        const rowRect = rowEl.getBoundingClientRect();
+        const theadHeight = theadRef.current?.getBoundingClientRect().height || 84;
+        const targetTop = container.scrollTop + (rowRect.top - containerRect.top) - theadHeight - 12;
+        container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      });
+    }, 140);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [highlightedPersonName, focusNonce, people.length]);
 
   return (
@@ -303,7 +309,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
       <div
         ref={tableScrollRef}
         onScroll={handleTableContainerScroll}
-        className="overflow-auto max-h-[calc(100dvh-230px)] md:max-h-[calc(100dvh-220px)] min-h-[380px] relative"
+        className="overflow-auto max-h-[calc(100dvh-230px)] md:max-h-[calc(100dvh-220px)] min-h-[380px] relative [overflow-anchor:none]"
       >
         <table
           ref={tableElementRef}
