@@ -65,9 +65,9 @@ export const HeaderBar: React.FC<Props> = ({
         }}
       />
 
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-        {/* 第一列：品牌標題 + 主要操作按鈕 (手機與電腦皆保持單行俐落不擠壓) */}
-        <div className="flex items-center justify-between gap-2 w-full lg:w-auto">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 py-2 sm:py-2.5 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+        {/* 第一列：品牌標題 + 主要操作按鈕 (手機、平板與電腦皆保持單行俐落不擠壓) */}
+        <div className="flex items-center justify-between gap-2 w-full lg:w-auto min-w-0">
           {/* Left: Brand (點擊可回到首頁) */}
           <button
             type="button"
@@ -86,35 +86,35 @@ export const HeaderBar: React.FC<Props> = ({
               <LayoutDashboard size={17} color="white" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-[0.95rem] font-bold text-gray-900 group-hover:text-blue-700 transition-colors leading-tight truncate">
+              <h1 className="text-sm sm:text-[0.95rem] lg:text-[0.9rem] xl:text-[0.95rem] font-bold text-gray-900 group-hover:text-blue-700 transition-colors leading-tight truncate">
                 東寵門市營運改善與輔導戰情牆
               </h1>
-              <p className="hidden sm:block text-[0.68rem] text-gray-400 tracking-wider mt-0.5 truncate">
+              <p className="hidden sm:block lg:hidden xl:block text-[0.68rem] text-gray-400 tracking-wider mt-0.5 truncate">
                 Operations Management Dashboard
               </p>
             </div>
           </button>
 
-          {/* Mobile / Tablet Quick CTA & Auth Buttons (手機端巡店主操作移至底部導覽列，頂部維持清爽不擠壓標題) */}
-          <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+          {/* Mobile / Tablet Portrait Quick CTA & Auth Buttons（平板直向 768~1023px 顯示舒適 40px 觸控高度） */}
+          <div className="flex lg:hidden items-center gap-1.5 md:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => navigate('/beauty-audit')}
-              className="hidden md:flex min-h-[36px] items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+              className="hidden md:flex min-h-[40px] items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
               style={{ background: 'linear-gradient(135deg, #e11d48, #a21caf)' }}
               title="美容總監巡店表"
             >
-              <Sparkles size={13} />
+              <Sparkles size={14} />
               <span>美容巡店</span>
             </button>
             {user?.role !== 'beauty_director' && (
               <button
                 type="button"
                 onClick={() => navigate('/audit')}
-                className="hidden md:flex min-h-[36px] items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+                className="hidden md:flex min-h-[40px] items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
                 style={{ background: 'linear-gradient(135deg, #3b82f6, #2563eb)' }}
               >
-                <ClipboardSignature size={13} />
+                <ClipboardSignature size={14} />
                 <span>巡店作業</span>
               </button>
             )}
@@ -123,7 +123,7 @@ export const HeaderBar: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => navigate('/admin/settings')}
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200 active:scale-95 transition-transform cursor-pointer"
+                className="min-w-[36px] min-h-[36px] md:min-w-[40px] md:min-h-[40px] flex items-center justify-center rounded-lg bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200 active:scale-95 transition-transform cursor-pointer"
                 title="系統設定"
               >
                 <Settings size={15} />
@@ -134,7 +134,7 @@ export const HeaderBar: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setIsChangePasswordOpen(true)}
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200 active:scale-95 transition-transform cursor-pointer"
+                className="min-w-[36px] min-h-[36px] md:min-w-[40px] md:min-h-[40px] flex items-center justify-center rounded-lg bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200 active:scale-95 transition-transform cursor-pointer"
                 title="修改密碼"
               >
                 <KeyRound size={15} />
@@ -149,7 +149,7 @@ export const HeaderBar: React.FC<Props> = ({
                   navigate('/login');
                 }
               }}
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-white text-gray-500 border border-gray-200 hover:text-red-600 hover:border-red-200 active:scale-95 transition-transform cursor-pointer"
+              className="min-w-[36px] min-h-[36px] md:min-w-[40px] md:min-h-[40px] flex items-center justify-center rounded-lg bg-white text-gray-500 border border-gray-200 hover:text-red-600 hover:border-red-200 active:scale-95 transition-transform cursor-pointer"
               title="登出"
             >
               <LogOut size={15} />
@@ -157,8 +157,8 @@ export const HeaderBar: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* 第二列 (手機) / 右側控制列 (電腦)：篩選器、主管身分徽章與桌面版按鈕 */}
-        <div className="flex items-center justify-between lg:justify-end flex-wrap gap-2 w-full lg:w-auto">
+        {/* 第二列 (手機／平板直向) / 右側控制列 (平板橫向與電腦)：篩選器、主管身分徽章與桌面版按鈕 */}
+        <div className="flex items-center justify-between lg:justify-end flex-wrap lg:flex-nowrap gap-2 w-full lg:w-auto shrink-0">
           <div className="flex items-center gap-2 flex-1 sm:flex-initial min-w-0">
             {/* Time Range Select（手機端在即時動態牆分頁已設有快速日期膠囊列，隱藏此處避免重複佔位） */}
             <div className={`relative shrink-0 ${hideMobileTimeSelect ? 'hidden md:block' : ''}`}>
@@ -220,12 +220,12 @@ export const HeaderBar: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Desktop Controls (僅在 lg 以上顯示完整文字按鈕與時鐘) */}
-          <div className="hidden lg:flex items-center gap-2">
+          {/* Desktop & Tablet Landscape Controls（1024~1279px 平板橫向精簡間距並隱藏秒錶時鐘，確保單行不擠壓） */}
+          <div className="hidden lg:flex items-center gap-1.5 xl:gap-2">
             <div className="w-px h-6 bg-gray-200 mx-0.5" />
 
-            {/* Clock */}
-            <div className="flex items-center gap-1.5 text-gray-500 text-xs font-medium tabular-nums tracking-wider">
+            {/* Clock（僅在 >= 1280px 寬螢幕與 12.9 吋橫向顯示，避免 10~11 吋平板橫向擁擠） */}
+            <div className="hidden xl:flex items-center gap-1.5 text-gray-500 text-xs font-medium tabular-nums tracking-wider">
               <Clock size={13} className="text-gray-400" />
               {time.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </div>
@@ -234,10 +234,11 @@ export const HeaderBar: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => navigate('/admin/settings')}
-                className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
+                className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg px-2.5 xl:px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
               >
                 <Settings size={14} />
-                系統設定
+                <span className="hidden xl:inline">系統設定</span>
+                <span className="xl:hidden">設定</span>
               </button>
             )}
 
@@ -246,7 +247,7 @@ export const HeaderBar: React.FC<Props> = ({
                 id="header-change-password"
                 type="button"
                 onClick={() => setIsChangePasswordOpen(true)}
-                className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg px-2.5 xl:px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
               >
                 <KeyRound size={14} />
                 修改密碼
@@ -261,7 +262,7 @@ export const HeaderBar: React.FC<Props> = ({
                   navigate('/login');
                 }
               }}
-              className="flex items-center gap-1.5 bg-white hover:bg-red-50 text-gray-600 hover:text-red-600 border border-gray-200 hover:border-red-200 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+              className="flex items-center gap-1.5 bg-white hover:bg-red-50 text-gray-600 hover:text-red-600 border border-gray-200 hover:border-red-200 rounded-lg px-2.5 xl:px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
             >
               <LogOut size={13} />
               登出
@@ -270,28 +271,30 @@ export const HeaderBar: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => navigate('/beauty-audit')}
-              className="flex items-center gap-1.5 text-white rounded-lg px-3.5 py-2 text-xs font-bold cursor-pointer transition-all shadow-sm hover:-translate-y-0.5 whitespace-nowrap"
+              className="flex items-center gap-1.5 text-white rounded-lg px-2.5 xl:px-3.5 py-2 text-xs font-bold cursor-pointer transition-all shadow-sm hover:-translate-y-0.5 whitespace-nowrap"
               style={{
                 background: 'linear-gradient(135deg, #e11d48, #a21caf)',
                 boxShadow: '0 2px 8px rgba(190,24,93,0.28)',
               }}
             >
               <Sparkles size={14} />
-              美容總監巡店
+              <span className="hidden xl:inline">美容總監巡店</span>
+              <span className="xl:hidden">美容巡店</span>
             </button>
 
             {user?.role !== 'beauty_director' && (
               <button
                 type="button"
                 onClick={() => navigate('/audit')}
-                className="flex items-center gap-1.5 text-white rounded-lg px-4 py-2 text-xs font-bold cursor-pointer transition-all shadow-sm hover:-translate-y-0.5 whitespace-nowrap"
+                className="flex items-center gap-1.5 text-white rounded-lg px-3 xl:px-4 py-2 text-xs font-bold cursor-pointer transition-all shadow-sm hover:-translate-y-0.5 whitespace-nowrap"
                 style={{
                   background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
                   boxShadow: '0 2px 8px rgba(37,99,235,0.3)',
                 }}
               >
                 <ClipboardSignature size={14} />
-                現場巡店作業
+                <span className="hidden xl:inline">現場巡店作業</span>
+                <span className="xl:hidden">巡店作業</span>
               </button>
             )}
           </div>

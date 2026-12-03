@@ -17,7 +17,7 @@ interface Props {
   allActivities: VisitRecord[];
   initialSchedules?: PlannedScheduleItem[];
   hasPreloadedSchedules?: boolean;
-  onOpenFullPlanner: () => void;
+  onOpenFullPlanner: (focusPersonName?: string) => void;
 }
 
 const EMPTY_SCHEDULES: PlannedScheduleItem[] = [];
@@ -275,8 +275,8 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
 
           <button
             type="button"
-            onClick={onOpenFullPlanner}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors whitespace-nowrap"
+            onClick={() => onOpenFullPlanner()}
+            className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors whitespace-nowrap"
           >
             <span>開啟雙週預排週曆</span>
             <ArrowRight size={13} />
@@ -332,23 +332,23 @@ export const ExecutivePlannedOverview: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 緊湊速覽網格：一眼看完每一位區經理與美容總監去哪裡 */}
-      <div className="p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+      {/* 緊湊速覽網格：手機 1 欄、平板直向 2 欄、10~12.9 吋平板橫向 3 欄、大螢幕 4 欄 */}
+      <div className="p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 md:gap-3">
         {rowsForDay.map(({ person, items }) => {
           const isBeauty = person.role === 'beauty_director';
           const hasPlan = items.length > 0;
           return (
             <div
               key={`${person.role}-${person.name}`}
-              onClick={onOpenFullPlanner}
-              className={`rounded-xl border p-2.5 flex flex-col justify-start gap-2 cursor-pointer transition-all hover:shadow-xs ${
+              onClick={() => onOpenFullPlanner(person.name)}
+              className={`rounded-xl border p-2.5 md:p-3 flex flex-col justify-start gap-2 cursor-pointer transition-all hover:shadow-xs active:scale-[0.99] ${
                 !hasPlan
                   ? 'bg-slate-50/70 border-dashed border-slate-300'
                   : isBeauty
                   ? 'bg-rose-50/40 border-rose-200 hover:border-rose-400'
                   : 'bg-blue-50/30 border-blue-200/80 hover:border-blue-400'
               }`}
-              title="點擊開啟完整預排行程週曆"
+              title={`點擊直接跳轉至「${person.name}」的雙週預排行程`}
             >
               <div className="flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">

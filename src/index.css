@@ -142,6 +142,27 @@ input:-webkit-autofill:focus {
   }
 }
 
+/* 10 吋～12.9 吋平板區間（直向 768~1024px、橫向 1024~1366px）觸控滾動與留白優化 */
+@media (min-width: 768px) and (max-width: 1366px) {
+  .card {
+    padding: var(--space-4);
+  }
+
+  /* 改善 iPad / Android 平板橫向與表格區域之慣性滑動手感 */
+  .overflow-x-auto,
+  .overflow-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* 觸控裝置（含 10~12.9 吋平板）防止 iPadOS Safari 聚焦輸入框自動縮放 */
+@media (pointer: coarse) and (min-width: 768px) and (max-width: 1366px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea {
+    font-size: max(16px, 0.95rem);
+  }
+}
+
 /* ============================================
    Card - Clean & Professional
    ============================================ */

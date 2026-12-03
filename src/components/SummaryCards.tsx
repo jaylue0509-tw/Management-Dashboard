@@ -183,12 +183,19 @@ export const SummaryCards: React.FC<Props> = ({
 
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5 mb-5">
+      {/* 響應式網格：手機 1+2×2、10~12.9 吋平板（768~1279px）採 6 欄「上 2 大卡＋下 3 卡」零孤兒留白、電腦與 12.9 吋橫向 5 欄並排 */}
+      <div className="grid grid-cols-2 md:grid-cols-6 xl:grid-cols-5 gap-2.5 sm:gap-3.5 mb-5">
         {cards.map((card, idx) => (
           <MetricCard
             key={card.kind}
             {...card}
-            className={idx === 0 ? 'col-span-2 sm:col-span-1' : ''}
+            className={
+              idx === 0
+                ? 'col-span-2 md:col-span-3 xl:col-span-1'
+                : idx === 1
+                  ? 'md:col-span-3 xl:col-span-1'
+                  : 'md:col-span-2 xl:col-span-1'
+            }
             onClick={() => {
               setCoverageSubTab('visited');
               setPdcaSubTab((card.openPdcaList?.length || 0) > 0 ? 'open' : 'closed');

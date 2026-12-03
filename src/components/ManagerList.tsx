@@ -164,7 +164,7 @@ export const ManagerList: React.FC<Props> = ({
   return (
     <aside
       id="section-managers"
-      className="w-full md:w-[280px] lg:w-[310px] shrink-0 bg-white rounded-xl border border-gray-200 p-4 sm:p-[18px] flex flex-col gap-3.5 h-fit md:max-h-[84vh] shadow-sm"
+      className="w-full lg:w-[295px] xl:w-[320px] shrink-0 bg-white rounded-xl border border-gray-200 p-4 sm:p-[18px] flex flex-col gap-3.5 h-fit lg:max-h-[calc(100vh-96px)] lg:sticky lg:top-[76px] shadow-sm"
     >
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
@@ -340,10 +340,10 @@ export const ManagerList: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Manager Cards */}
-      <div className="flex flex-col gap-2.5 md:overflow-y-auto md:flex-1 md:pr-0.5">
+      {/* Manager Cards：平板直向（768~1023px）雙欄整齊排布，平板橫向與電腦（>= 1024px）切回左側單欄可捲動清單 */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:flex lg:flex-col gap-2.5 lg:overflow-y-auto lg:flex-1 lg:pr-0.5">
         {displayList.length === 0 ? (
-          <div className="text-center py-6 px-3 bg-gray-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500">
+          <div className="md:col-span-2 text-center py-6 px-3 bg-gray-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500">
             目前無符合「{statsItems.find(s => s.key === statusFilter)?.label || '篩選條件'}」的區主管紀錄
             <div className="mt-2">
               <button

@@ -18,6 +18,7 @@ interface ExecutiveScheduleTableProps {
   anchorDate: string;
   periodLabel: string;
   todayStr: string;
+  highlightedPersonName?: string | null;
   isScheduleCompleted: (item: PlannedScheduleItem) => boolean;
   onCreateSchedule: (person: RosterPerson, dateStr?: string, presetType?: string) => void;
   onEditSchedule: (item: PlannedScheduleItem) => void;
@@ -38,6 +39,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
   anchorDate,
   periodLabel,
   todayStr,
+  highlightedPersonName = null,
   isScheduleCompleted,
   onCreateSchedule,
   onEditSchedule,
@@ -272,16 +274,16 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
       <div
         ref={tableScrollRef}
         onScroll={handleTableContainerScroll}
-        className="overflow-auto max-h-[calc(100vh-210px)] sm:max-h-[calc(100vh-230px)] min-h-[380px] relative"
+        className="overflow-auto max-h-[calc(100dvh-230px)] md:max-h-[calc(100dvh-220px)] min-h-[380px] relative"
       >
         <table
           ref={tableElementRef}
-          className={`w-full border-separate border-spacing-0 text-xs ${isTableSideBySide ? 'min-w-[1680px]' : 'min-w-[920px]'}`}
+          className={`w-full border-separate border-spacing-0 text-xs ${isTableSideBySide ? 'min-w-[1680px]' : 'min-w-[820px] lg:min-w-[920px]'}`}
         >
           <thead className="sticky top-0 z-20 shadow-[0_2px_6px_rgba(15,23,42,0.08)]">
             {viewWeeks > 1 && (
               <tr>
-                <th className="sticky left-0 z-30 bg-slate-100 px-2.5 sm:px-3 py-1.5 text-left text-[11px] font-extrabold text-slate-500 border-b border-r border-slate-200 w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
+                <th className="sticky left-0 z-30 bg-slate-100 px-2.5 sm:px-3 py-1.5 text-left text-[11px] font-extrabold text-slate-500 border-b border-r border-slate-200 w-32 md:w-40 lg:w-44 xl:w-48 max-w-[136px] md:max-w-[168px] lg:max-w-[184px] xl:max-w-[200px]">
                   雙週分區
                 </th>
                 {tableVisibleChunks.map((chunk, cIdx) => (
@@ -299,7 +301,7 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
               </tr>
             )}
             <tr>
-              <th className="sticky left-0 z-30 bg-slate-100 px-2.5 sm:px-3 py-2.5 text-left font-extrabold text-slate-700 border-b border-r border-slate-200 w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
+              <th className="sticky left-0 z-30 bg-slate-100 px-2.5 sm:px-3 py-2.5 text-left font-extrabold text-slate-700 border-b border-r border-slate-200 w-32 md:w-40 lg:w-44 xl:w-48 max-w-[136px] md:max-w-[168px] lg:max-w-[184px] xl:max-w-[200px]">
                 主管姓名 ／ 處別區域
               </th>
               {tableVisibleDates.map((dStr, idx) => {
@@ -323,10 +325,21 @@ export const ExecutiveScheduleTable: React.FC<ExecutiveScheduleTableProps> = Rea
           <tbody>
             {people.map(person => {
               const isBeauty = person.role === 'beauty_director';
+              const isHighlighted = highlightedPersonName === person.name;
               const totalForPerson = (schedulesByPerson.get(person.name) || []).length;
               return (
-                <tr key={`${person.role}-${person.name}`}>
-                  <td className="sticky left-0 z-10 bg-white px-2.5 sm:px-3 py-2.5 border-b border-r border-slate-200 align-top w-32 sm:w-48 max-w-[136px] sm:max-w-[200px]">
+                <tr
+                  key={`${person.role}-${person.name}`}
+                  id={`planned-row-${person.name}`}
+                  className={isHighlighted ? 'bg-blue-50/75' : undefined}
+                >
+                  <td
+                    className={`sticky left-0 z-10 px-2.5 sm:px-3 py-2.5 border-b border-r border-slate-200 align-top w-32 md:w-40 lg:w-44 xl:w-48 max-w-[136px] md:max-w-[168px] lg:max-w-[184px] xl:max-w-[200px] transition-colors ${
+                      isHighlighted
+                        ? 'bg-blue-100/90 ring-2 ring-inset ring-blue-500'
+                        : 'bg-white'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-extrabold text-slate-900">
                         {isBeauty ? '🌸 ' : '👔 '}

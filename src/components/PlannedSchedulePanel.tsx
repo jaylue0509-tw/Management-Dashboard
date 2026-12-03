@@ -46,6 +46,7 @@ interface Props {
   managers: Manager[];
   allActivities: VisitRecord[];
   initialTwoWeekSchedules?: PlannedScheduleItem[];
+  focusPerson?: { name: string; ts: number } | null;
   onSchedulesMutated?: () => void;
 }
 
@@ -57,6 +58,7 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
   managers,
   allActivities,
   initialTwoWeekSchedules,
+  focusPerson = null,
   onSchedulesMutated,
 }) => {
   const { user } = useAuth();
@@ -85,11 +87,14 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [toast, setToast] = useState<ScheduleToast | null>(null);
   const [modalRequest, setModalRequest] = useState<ScheduleModalRequest | null>(null);
+  const [highlightedPersonName, setHighlightedPersonName] = useState<string | null>(null);
 
   const activeFetchControllerRef = useRef<AbortController | null>(null);
   const rosterLoadedRef = useRef<boolean>(false);
   const hasInitialDataRef = useRef<boolean>(Boolean(initialTwoWeekSchedules));
   const toastTimerRef = useRef<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const handledFocusTsRef = useRef<number>(0);
 
   const weekDates = useMemo(() => buildMultiWeekDates(anchorDate, 0, viewWeeks), [anchorDate, viewWeeks]);
   const weekChunks = useMemo<WeekChunk[]>(() => {
@@ -251,8 +256,48 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
     };
   }, []);
+
+  // 由首頁長官速覽點選特定主管跳轉過來時，自動重設衝突篩選並平滑定位至該位主管列／卡片
+  useEffect(() => {
+    if (!focusPerson?.name || loading) return;
+    if (handledFocusTsRef.current === focusPerson.ts) return;
+    handledFocusTsRef.current = focusPerson.ts;
+
+    const targetName = focusPerson.name;
+    if (user?.role === 'admin') {
+      setRoleTab('all');
+      setDeptSubFilter('all');
+      setOnlyShowUnplanned(false);
+      setPersonKeyword('');
+    }
+    setHighlightedPersonName(targetName);
+
+    const scrollTimer = window.setTimeout(() => {
+      const targetEl =
+        document.getElementById(`planned-row-${targetName}`) ||
+        document.getElementById(`planned-card-${targetName}`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedPersonName(prev => (prev === targetName ? null : prev));
+      highlightTimerRef.current = null;
+    }, 2800);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+    };
+  }, [focusPerson, loading, user?.role]);
 
   // 依人員姓名預先彙整當期行程
   const schedulesByPerson = useMemo(() => {
@@ -796,6 +841,7 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
           anchorDate={anchorDate}
           periodLabel={periodLabel}
           todayStr={todayStr}
+          highlightedPersonName={highlightedPersonName}
           isScheduleCompleted={isScheduleCompleted}
           onCreateSchedule={openCreateModal}
           onEditSchedule={openEditModal}
@@ -828,6 +874,7 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
                     canManage={canManagePerson(person)}
                     currentUserName={user?.name}
                     isAdmin={user?.role === 'admin'}
+                    isHighlighted={highlightedPersonName === person.name}
                     isScheduleCompleted={isScheduleCompleted}
                     onCreateSchedule={openCreateModal}
                     onEditSchedule={openEditModal}
@@ -864,6 +911,7 @@ export const PlannedSchedulePanel: React.FC<Props> = ({
                     canManage={canManagePerson(person)}
                     currentUserName={user?.name}
                     isAdmin={user?.role === 'admin'}
+                    isHighlighted={highlightedPersonName === person.name}
                     isScheduleCompleted={isScheduleCompleted}
                     onCreateSchedule={openCreateModal}
                     onEditSchedule={openEditModal}

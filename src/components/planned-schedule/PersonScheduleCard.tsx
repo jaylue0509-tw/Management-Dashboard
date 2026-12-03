@@ -20,6 +20,7 @@ interface PersonScheduleCardProps {
   canManage: boolean;
   currentUserName?: string;
   isAdmin: boolean;
+  isHighlighted?: boolean;
   isScheduleCompleted: (item: PlannedScheduleItem) => boolean;
   onCreateSchedule: (person: RosterPerson, dateStr?: string, presetType?: string) => void;
   onEditSchedule: (item: PlannedScheduleItem) => void;
@@ -27,7 +28,7 @@ interface PersonScheduleCardProps {
 }
 
 /**
- * 單一人員預排行程卡片（桌面端 7 日／14 日週曆矩陣 ＋ 手機端快排橫滑條與清單）
+ * 單一人員預排行程卡片（桌面端 7 日／14 日週曆矩陣 ＋ 手機／平板直向快排橫滑條與雙欄清單）
  */
 export const PersonScheduleCard: React.FC<PersonScheduleCardProps> = React.memo(({
   person,
@@ -40,6 +41,7 @@ export const PersonScheduleCard: React.FC<PersonScheduleCardProps> = React.memo(
   canManage,
   currentUserName,
   isAdmin,
+  isHighlighted = false,
   isScheduleCompleted,
   onCreateSchedule,
   onEditSchedule,
@@ -49,8 +51,14 @@ export const PersonScheduleCard: React.FC<PersonScheduleCardProps> = React.memo(
 
   return (
     <div
-      className={`bg-white rounded-2xl border shadow-2xs overflow-hidden ${isBeauty ? 'border-rose-200' : 'border-slate-200'
-        }`}
+      id={`planned-card-${person.name}`}
+      className={`bg-white rounded-2xl border overflow-hidden transition-all ${
+        isHighlighted
+          ? 'border-blue-500 ring-2 ring-blue-400/70 shadow-md'
+          : isBeauty
+            ? 'border-rose-200 shadow-2xs'
+            : 'border-slate-200 shadow-2xs'
+      }`}
     >
       {/* 人員標頭列 */}
       <div
@@ -280,7 +288,7 @@ export const PersonScheduleCard: React.FC<PersonScheduleCardProps> = React.memo(
             {periodLabel}尚無預排行程，點選上方日期或右上角「＋ 新增預排」即可排定。
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {personWeekItems.map(item => {
               const wdLabel = getWeekdayLabel(item.scheduleDate);
               const badge = getScheduleBadgeMeta(item.scheduleType, item.personRole);

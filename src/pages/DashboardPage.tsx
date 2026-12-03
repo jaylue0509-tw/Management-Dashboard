@@ -172,6 +172,7 @@ export const DashboardPage: React.FC = () => {
   });
   const [routeMapInitialManager, setRouteMapInitialManager] = useState<string>('');
   const [routeMapInitialDate, setRouteMapInitialDate] = useState<string>('');
+  const [plannedFocusPerson, setPlannedFocusPerson] = useState<{ name: string; ts: number } | null>(null);
   const [allActivities, setAllActivities] = useState<VisitRecord[]>(() => initialSnapshot?.allActivities || []);
   const [managers, setManagers] = useState<Manager[]>(() => initialSnapshot?.managers || []);
   const [actionItems, setActionItems] = useState<any[]>(() => initialSnapshot?.actionItems || []);
@@ -1440,10 +1441,10 @@ export const DashboardPage: React.FC = () => {
         hideMobileTimeSelect={activeTab === 'dashboard'}
       />
 
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6">
-        {/* Tab Bar */}
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6">
+        {/* Tab Bar（平板端保留 44px 舒適觸控高度與流暢橫滑） */}
         <div className="flex items-center justify-between mb-3.5 border-b border-gray-200 gap-2">
-          <div className="flex gap-1 min-w-0 overflow-x-auto no-scrollbar snap-x">
+          <div className="flex gap-1 md:gap-1.5 min-w-0 overflow-x-auto no-scrollbar snap-x">
             {(user?.role === 'beauty_director'
               ? [
                 { id: 'beauty', label: '🌸 我的美容巡店看板' },
@@ -1475,7 +1476,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as 'dashboard' | 'beauty' | 'planned' | 'route_map' | 'expense' | 'org_map')}
-                className="px-3 py-2.5 sm:px-4 sm:py-2.5 text-xs sm:text-[0.88rem] whitespace-nowrap cursor-pointer transition-all"
+                className="min-h-[42px] md:min-h-[44px] px-3 py-2.5 sm:px-4 sm:py-2.5 text-xs sm:text-[0.88rem] whitespace-nowrap cursor-pointer transition-all"
                 style={{
                   fontWeight: activeTab === tab.id || (tab.id === 'route_map' && activeTab === 'map') ? 700 : 500,
                   background: 'none',
@@ -1651,8 +1652,8 @@ export const DashboardPage: React.FC = () => {
           <DashboardSkeleton />
         ) : (
           <>
-            {/* 當日活動內容／公務行程 狀態與新增修改快速操作列 ＋ 右側「今日排休人員」專區框 */}
-            <div id="section-schedule" className="mb-4 sm:mb-5 bg-white border border-indigo-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col xl:flex-row xl:items-stretch gap-3">
+            {/* 當日活動內容／公務行程 狀態與新增修改快速操作列 ＋ 右側「今日排休人員」專區框（10~12.9 吋平板橫向 >= 1024px 即左右並排） */}
+            <div id="section-schedule" className="mb-4 sm:mb-5 bg-white border border-indigo-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col lg:flex-row lg:items-stretch gap-3">
               {/* 左側：操作按鈕與今日特殊行程 */}
               <div className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
@@ -1771,7 +1772,7 @@ export const DashboardPage: React.FC = () => {
               </div>
 
               {/* 右側空白處專屬資訊框：今日排休人員一覽 */}
-              <div className="xl:w-[320px] 2xl:w-[360px] shrink-0 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/85 via-teal-50/50 to-white p-3 flex flex-col justify-between gap-2">
+              <div className="lg:w-[290px] xl:w-[330px] 2xl:w-[360px] shrink-0 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/85 via-teal-50/50 to-white p-3 flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-sm leading-none">🌴</span>
@@ -2022,7 +2023,13 @@ export const DashboardPage: React.FC = () => {
                     allActivities={allActivities}
                     initialSchedules={twoWeekPlannedSchedules}
                     hasPreloadedSchedules={hasPreloadedPlannedSchedules}
-                    onOpenFullPlanner={() => setActiveTab('planned')}
+                    onOpenFullPlanner={personName => {
+                      setPlannedFocusPerson(personName ? { name: personName, ts: Date.now() } : null);
+                      setActiveTab('planned');
+                      if (!personName) {
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }}
                   />
                 </Suspense>
 
@@ -2070,8 +2077,8 @@ export const DashboardPage: React.FC = () => {
                   />
                 )}
 
-                {/* Main Content: Manager List + Activity Wall */}
-                <div className="flex flex-col md:flex-row gap-5 sm:gap-6 items-stretch md:items-start">
+                {/* Main Content: Manager List + Activity Wall（平板直向 < 1024px 上下寬敞排布，平板橫向與電腦 >= 1024px 左右雙欄） */}
+                <div className="flex flex-col lg:flex-row gap-4 lg:gap-5 xl:gap-6 items-stretch lg:items-start">
                   <ManagerList
                     managers={filteredManagers}
                     selectedManager={selectedManager}
@@ -2137,6 +2144,7 @@ export const DashboardPage: React.FC = () => {
                   managers={managers}
                   allActivities={allActivities}
                   initialTwoWeekSchedules={hasPreloadedPlannedSchedules ? twoWeekPlannedSchedules : undefined}
+                  focusPerson={plannedFocusPerson}
                   onSchedulesMutated={refreshTwoWeekPlannedSchedules}
                 />
               </Suspense>
